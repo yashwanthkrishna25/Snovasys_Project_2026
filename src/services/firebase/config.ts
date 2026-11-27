@@ -1,0 +1,69 @@
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
+import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
+
+const useEmulators = import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true';
+
+const firebaseConfig = {
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    (useEmulators ? 'demo-seatura-emulator-key' : ''),
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+    (useEmulators ? 'seatura-demo.firebaseapp.com' : ''),
+  projectId:
+    import.meta.env.VITE_FIREBASE_PROJECT_ID ||
+    (useEmulators ? 'seatura-demo' : ''),
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    (useEmulators ? 'seatura-demo.appspot.com' : ''),
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    (useEmulators ? '1234567890' : ''),
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    (useEmulators ? '1:1234567890:web:seatura' : ''),
+};
+
+export const isFirebaseConfigured = Boolean(
+  firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId
+);
+
+let app: FirebaseApp | null = null;
+let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
+let functionsInstance: Functions | null = null;
+let emulatorsConnected = false;
+
+if (isFirebaseConfigured) {
+  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  authInstance = getAuth(app);
+  dbInstance = getFirestore(app);
+  functionsInstance = getFunctions(app);
+
+  if (useEmulators && !emulatorsConnected && typeof window !== 'undefined') {
+    connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', { disableWarnings: true });
+    connectFirestoreEmulator(dbInstance, '127.0.0.1', 8080);
+    connectFunctionsEmulator(functionsInstance, '127.0.0.1', 5001);
+    emulatorsConnected = true;
+  }
+}
+
+export const firebaseAuth = authInstance;
+export const firestoreDb = dbInstance;
+export const firebaseFunctions = functionsInstance;
+export const isGoogleAuthEnabled = import.meta.env.VITE_ENABLE_GOOGLE_AUTH === 'true';
+export const isEmulatorMode = useEmulators;
+
+export async function callCloudFunction<TReq, TRes>(name: string, payload?: TReq): Promise<TRes> {
+  if (!functionsInstance) {
+    throw new Error(
+      'Firebase is not configured. Add VITE_FIREBASE_* variables to .env or enable VITE_USE_FIREBASE_EMULATORS=true.'
+    );
+  }
+  const fn = httpsCallable<TReq | undefined, TRes>(functionsInstance, name);
+  const res = await fn(payload);
+  return res.data;
+}
+

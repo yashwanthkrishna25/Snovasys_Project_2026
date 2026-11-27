@@ -1,0 +1,36 @@
+:root {
+  /* Primary 60 / 30 / 10 Palette */
+  --color-stone: #D9D3C9;
+  --color-moss-black: #222A22;
+  --color-coral-pink: #FF5C7A;
+
+  /* Supporting Surfaces & Neutrals */
+  --color-bg-main: #F4F1EC;
+  --color-surface-white: #FFFFFF;
+  --color-bg-dark: #171D19;
+  --color-text-secondary: #77746E;
+  --color-border: #E5DED5;
+  --color-coral-muted: #FBE2E7;
+
+  /* Semantic Status */
+  --color-success: #368A65;
+  --color-warning: #E9A23B;
+  --color-error: #D94A54;
+
+  /* Typography */
+  --font-serif: 'Playfair Display', Georgia, serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
+  /* Radii & Shadows */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.75rem;
+  --shadow-card: 0 8px 30px -12px rgba(23, 29, 25, 0.08);
+  --shadow-card-hover: 0 18px 44px -16px rgba(23, 29, 25, 0.14);
+  --shadow-coral-glow: 0 12px 32px -10px rgba(255, 92, 122, 0.32);
+
+  /* Timing */
+  --ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+}
+

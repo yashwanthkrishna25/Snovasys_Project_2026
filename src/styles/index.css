@@ -1,0 +1,70 @@
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-bg-main);
+    color: var(--color-moss-black);
+    scroll-behavior: smooth;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-editorial {
+    font-family: var(--font-serif);
+    letter-spacing: -0.02em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-moss px-6 py-3 text-sm font-medium text-stone-50 transition-all duration-300 hover:bg-moss-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-coral {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-coral px-6 py-3 text-sm font-medium text-white shadow-coral transition-all duration-300 hover:bg-coral-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-stone-200 bg-white px-6 py-3 text-sm font-medium text-moss transition-all duration-300 hover:border-moss hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .card-editorial {
+    @apply rounded-2xl border border-stone-200 bg-white shadow-card transition-all duration-300;
+  }
+
+  .input-editorial {
+    @apply w-full rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm text-moss placeholder:text-stone-500 transition-colors focus:border-coral focus:outline-none focus:ring-2 focus:ring-coral/20 disabled:bg-stone-100 disabled:text-stone-600;
+  }
+}
+
+/* Ambient subtle coral glow */
+.ambient-coral-glow {
+  background: radial-gradient(
+    600px circle at 70% 25%,
+    rgba(255, 92, 122, 0.12),
+    rgba(217, 211, 201, 0.15) 45%,
+    transparent 75%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

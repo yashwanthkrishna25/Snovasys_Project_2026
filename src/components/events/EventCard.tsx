@@ -1,0 +1,84 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
+import { StatusBadge } from '@/components/ui/UIPrimitives';
+import type { SeaturaEvent } from '@/types/domain';
+
+export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
+  const available = Math.max(
+    0,
+    event.capacity - (event.activeHeldSeats ?? 0) - (event.confirmedSeats ?? 0)
+  );
+  const fillPct =
+    event.capacity > 0
+      ? Math.min(100, Math.round((((event.confirmedSeats ?? 0) + (event.activeHeldSeats ?? 0)) / event.capacity) * 100))
+      : 0;
+
+  return (
+    <article className="card-editorial group flex flex-col overflow-hidden hover:-translate-y-1 hover:shadow-card-hover">
+      <div className="relative h-52 overflow-hidden bg-moss-950">
+        <img
+          src={event.coverImage}
+          alt={event.title}
+          loading="lazy"
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-moss-950/70 via-transparent to-transparent" />
+        <div className="absolute left-3.5 top-3.5 flex items-center gap-2">
+          <span className="rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold tracking-wide text-moss shadow-sm">
+            {event.category}
+          </span>
+        </div>
+        <div className="absolute right-3.5 top-3.5">
+          <StatusBadge status={event.status} className="bg-white/95" />
+        </div>
+        <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-xs text-stone-100">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <SeaturaIcon name="calendar" size={14} className="text-coral-300" />
+            {event.eventDate} &bull; {event.startTime}
+          </span>
+          <span className="tabular-nums font-semibold">
+            {available} / {event.capacity} open
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-1 flex-col p-5">
+        <h3 className="font-serif text-xl font-semibold text-moss line-clamp-2 group-hover:text-coral transition-colors">
+          {event.title}
+        </h3>
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-600">
+          <SeaturaIcon name="location" size={14} className="text-coral shrink-0" />
+          <span className="truncate">
+            {event.venue}, {event.city}
+          </span>
+        </p>
+
+        {/* Live utilization bar */}
+        <div className="mt-4">
+          <div className="mb-1.5 flex items-center justify-between text-[11px] text-stone-600 tabular-nums">
+            <span>Confirmed: {event.confirmedSeats} &bull; Held: {event.activeHeldSeats}</span>
+            <span>{fillPct}% reserved</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
+            <div
+              className="h-full rounded-full bg-coral transition-all duration-500"
+              style={{ width: `${fillPct}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="mt-5 flex items-center justify-between border-t border-stone-200 pt-4">
+          <span className="text-xs text-stone-600 truncate pr-2">By {event.organizerName}</span>
+          <Link
+            to={`/events/${event.eventId}`}
+            className="btn-primary py-2 px-4 text-xs shrink-0"
+          >
+            View Details
+          </Link>
+        </div>
+      </div>
+    </article>
+  );
+};
+
