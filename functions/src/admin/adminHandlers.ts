@@ -1,0 +1,238 @@
+import { onCall } from 'firebase-functions/v2/https';
+import { z } from 'zod';
+import { computeAvailableSeats, expireStaleHolds } from '../inventory/inventoryService';
+import { requireAuth, requireRole } from '../middleware/auth';
+import { createUserNotification, writeAuditLog } from '../utils/audit';
+import { fail } from '../utils/errors';
+import { db } from '../utils/firebase';
+
+export const getAdminDashboard = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+
+  await expireStaleHolds(undefined, 150);
+
+  const [usersSnap, eventsSnap, bookingsSnap, holdsSnap, auditSnap] = await Promise.all([
+    db.collection('users').get(),
+    db.collection('events').get(),
+    db.collection('bookings').orderBy('createdAt', 'desc').limit(200).get(),
+    db.collection('holds').orderBy('createdAt', 'desc').limit(200).get(),
+    db.collection('auditLogs').orderBy('timestamp', 'desc').limit(40).get(),
+  ]);
+
+  const users = usersSnap.docs.map((d) => d.data());
+  const events = eventsSnap.docs.map((d) => d.data());
+  const bookings = bookingsSnap.docs.map((d) => d.data());
+  const holds = holdsSnap.docs.map((d) => d.data());
+  const recentAuditLogs = auditSnap.docs.map((d) => d.data());
+
+  let totalCapacity = 0;
+  let activeHeldSeats = 0;
+  let confirmedSeats = 0;
+  let availableSeats = 0;
+  let publishedEvents = 0;
+
+  const categoryMap = new Map<string, { category: string; count: number; seatsBooked: number }>();
+  const inventoryExceptions: Array<Record<string, unknown>> = [];
+
+  for (const ev of events) {
+    const cap = Number(ev.capacity ?? 0);
+    const held = Number(ev.activeHeldSeats ?? 0);
+    const conf = Number(ev.confirmedSeats ?? 0);
+    const avail = Number(ev.availableSeats ?? 0);
+    const calculated = computeAvailableSeats(cap, held, conf);
+
+    totalCapacity += cap;
+    activeHeldSeats += held;
+    confirmedSeats += conf;
+    availableSeats += avail;
+    if (ev.status === 'published') publishedEvents += 1;
+
+    const cat = String(ev.category ?? 'Other');
+    const prev = categoryMap.get(cat) ?? { category: cat, count: 0, seatsBooked: 0 };
+    prev.count += 1;
+    prev.seatsBooked += conf;
+    categoryMap.set(cat, prev);
+
+    if (avail !== calculated) {
+      inventoryExceptions.push({
+        eventId: ev.eventId,
+        title: ev.title,
+        status: ev.status,
+        capacity: cap,
+        activeHeldSeats: held,
+        confirmedSeats: conf,
+        storedAvailableSeats: avail,
+        calculatedAvailableSeats: calculated,
+        reconciled: false,
+        discrepancy: avail - calculated,
+      });
+    }
+  }
+
+  return {
+    metrics: {
+      totalUsers: users.length,
+      activeOrganizers: users.filter((u) => u.role === 'organizer' && u.status === 'active').length,
+      totalEvents: events.length,
+      publishedEvents,
+      totalCapacity,
+      activeHeldSeats,
+      confirmedSeats,
+      availableSeats,
+      expiredHoldsCount: holds.filter((h) => h.status === 'expired').length,
+      cancelledBookingsCount: bookings.filter((b) => b.status === 'cancelled').length,
+      totalBookingsCount: bookings.length,
+    },
+    categoryDistribution: Array.from(categoryMap.values()),
+    recentBookings: bookings.slice(0, 15),
+    recentEvents: [...events]
+      .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+      .slice(0, 15),
+    recentUsers: [...users]
+      .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+      .slice(0, 15),
+    recentAuditLogs,
+    inventoryExceptions,
+  };
+});
+
+export const getOrganizerDashboard = onCall(async (request) => {
+  const ctx = await requireRole(request, ['organizer', 'admin']);
+  const eventsSnap = await db
+    .collection('events')
+    .where('organizerId', '==', ctx.uid)
+    .orderBy('createdAt', 'desc')
+    .get();
+
+  const events = eventsSnap.docs.map((d) => d.data());
+  const eventIds = events.map((e) => String(e.eventId));
+
+  let bookings: Array<Record<string, unknown>> = [];
+  let activeHolds: Array<Record<string, unknown>> = [];
+
+  // Firestore 'in' supports up to 30 items per batch
+  for (let i = 0; i < eventIds.length; i += 30) {
+    const chunk = eventIds.slice(i, i + 30);
+    const [bSnap, hSnap] = await Promise.all([
+      db.collection('bookings').where('eventId', 'in', chunk).get(),
+      db
+        .collection('holds')
+        .where('eventId', 'in', chunk)
+        .where('status', '==', 'active')
+        .get(),
+    ]);
+    bookings = bookings.concat(bSnap.docs.map((d) => d.data()));
+    activeHolds = activeHolds.concat(hSnap.docs.map((d) => d.data()));
+  }
+
+  bookings.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+  activeHolds.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+
+  return {
+    metrics: {
+      totalEvents: events.length,
+      publishedEvents: events.filter((e) => e.status === 'published').length,
+      totalCapacity: events.reduce((s, e) => s + Number(e.capacity ?? 0), 0),
+      activeHeldSeats: events.reduce((s, e) => s + Number(e.activeHeldSeats ?? 0), 0),
+      confirmedSeats: events.reduce((s, e) => s + Number(e.confirmedSeats ?? 0), 0),
+      availableSeats: events.reduce((s, e) => s + Number(e.availableSeats ?? 0), 0),
+    },
+    events,
+    recentBookings: bookings.slice(0, 50),
+    activeHolds: activeHolds.slice(0, 50),
+  };
+});
+
+export const getAdminUsers = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const snap = await db.collection('users').orderBy('createdAt', 'desc').limit(200).get();
+  return { users: snap.docs.map((d) => d.data()) };
+});
+
+export const getAdminEvents = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const snap = await db.collection('events').orderBy('createdAt', 'desc').limit(200).get();
+  return { events: snap.docs.map((d) => d.data()) };
+});
+
+export const getAdminBookings = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const snap = await db.collection('bookings').orderBy('createdAt', 'desc').limit(200).get();
+  return { bookings: snap.docs.map((d) => d.data()) };
+});
+
+export const getAuditLogs = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const snap = await db.collection('auditLogs').orderBy('timestamp', 'desc').limit(200).get();
+  return { logs: snap.docs.map((d) => d.data()) };
+});
+
+export const getSystemSettings = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const snap = await db.collection('systemSettings').get();
+  return { settings: snap.docs.map((d) => d.data()) };
+});
+
+export const updateSystemSetting = onCall(async (request) => {
+  const adminCtx = await requireRole(request, ['admin']);
+  const schema = z.object({
+    key: z.string().trim().min(2).max(64),
+    value: z.union([z.string(), z.number(), z.boolean()]),
+  });
+  const parsed = schema.safeParse(request.data ?? {});
+  if (!parsed.success) {
+    fail('invalid-argument', 'Invalid setting payload.');
+  }
+
+  const now = Date.now();
+  await db.collection('systemSettings').doc(parsed.data.key).set({
+    key: parsed.data.key,
+    value: parsed.data.value,
+    updatedAt: now,
+  });
+
+  await writeAuditLog({
+    action: 'UPDATE_SYSTEM_SETTING',
+    actorId: adminCtx.uid,
+    actorRole: 'admin',
+    resourceType: 'systemSettings',
+    resourceId: parsed.data.key,
+    metadata: { value: parsed.data.value },
+  });
+
+  return { key: parsed.data.key, value: parsed.data.value, updatedAt: now };
+});
+
+export const createNotification = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const schema = z.object({
+    userId: z.string().min(1),
+    title: z.string().trim().min(2).max(120),
+    message: z.string().trim().min(2).max(500),
+    type: z.enum(['info', 'success', 'warning', 'error']).default('info'),
+  });
+  const parsed = schema.safeParse(request.data ?? {});
+  if (!parsed.success) fail('invalid-argument', 'Invalid notification payload.');
+
+  await createUserNotification(parsed.data);
+  return { ok: true };
+});
+
+export const markNotificationRead = onCall(async (request) => {
+  const ctx = await requireAuth(request);
+  const notificationId =
+    typeof request.data?.notificationId === 'string' ? request.data.notificationId : '';
+  if (!notificationId) fail('invalid-argument', 'notificationId is required.');
+
+  const ref = db.collection('notifications').doc(notificationId);
+  const snap = await ref.get();
+  if (!snap.exists) fail('not-found', 'Notification not found.');
+
+  if (snap.data()?.userId !== ctx.uid) {
+    fail('permission-denied', 'You can only update your own notifications.');
+  }
+
+  await ref.update({ read: true });
+  return { notificationId, read: true };
+});
+
