@@ -1,0 +1,101 @@
+# PROMPTS.md — Genuine AI-Assisted Development Log
+
+This document records the real AI-assisted engineering iterations for **SEATURA — Every Seat. Every Moment.** (Snovasys Fresher Hiring Challenge 2026), including actual defects uncovered during TypeScript builds, unit tests, and Firebase Emulator Suite execution, manual fixes applied, and verification results.
+
+> **Repository note:** Local Git commits were created on `2026-11-27` after verification. Once pushed to GitHub (`seatura-event-booking-platform`), replace `<GITHUB_REPO_URL>` with the repository URL to link each commit SHA directly.
+
+---
+
+## Entry 1 — Foundation, Brand Identity & Lordicon SVG Fallback System
+
+- **Date:** 2026-11-27
+- **Prompt used:**
+  > Build the SEATURA design system using the 60/30/10 Stone (`#D9D3C9`), Moss Black (`#222A22`), and Coral Pink (`#FF5C7A`) palette, Playfair Display + Inter typography, original SVG logo matching the tilted ticket + 3 vertical seats emblem, and a reusable `SeaturaIcon` component supporting Lordicon Lottie JSON assets with `prefers-reduced-motion` and SVG fallbacks.
+- **What the AI generated:**
+  - `src/styles/tokens.css`, `src/styles/index.css`, `tailwind.config.js`, `public/favicon.svg`, `src/components/branding/SeaturaLogo.tsx`, and `src/components/icons/SeaturaIcon.tsx`.
+- **What was wrong or incomplete:**
+  - `SeaturaIcon.tsx` initially had a static top-level `import lottie from 'lottie-web'`. When `vitest` ran unit tests in `jsdom`, `lottie-web` eagerly called `HTMLCanvasElement.prototype.getContext('2d')` at module evaluation time and crashed the test runner (`TypeError: Cannot set properties of null (setting 'fillStyle')`), while also adding `lottie-web` and a Vite `eval` warning to the initial bundle even when no Lottie JSON files were bundled.
+- **What was changed manually:**
+  - Replaced the static import in `src/components/icons/SeaturaIcon.tsx` with a lazy dynamic `import('lottie-web')` inside `useEffect`, triggered only when a local licensed Lordicon JSON payload is present and `prefers-reduced-motion` is false.
+- **How the correction was tested:**
+  - Ran `npm run test:unit` (`vitest run tests/unit`) -> `4 passed (4)` in `tests/unit/inventoryAndSchemas.test.ts`.
+  - Ran `npm run build` (`tsc -b && vite build`) -> succeeded with 0 TypeScript errors.
+- **Commit reference:** `feat: foundation, branding, 3D frontend, and role dashboards` (local commit; link `<GITHUB_REPO_URL>/commit/<SHA>` upon push)
+
+---
+
+## Entry 2 — Cloud Functions TypeScript Compilation & Scheduled Expiry Worker
+
+- **Date:** 2026-11-27
+- **Prompt used:**
+  > Implement modular Firebase Cloud Functions v2 in `functions/src/` for auth/profile management, event CRUD with capacity safeguards, transactional booking engine, scheduled 1-minute stale hold expiration (`scheduledExpireStaleHolds`), callable `expireStaleHolds`, and inventory reconciliation.
+- **What the AI generated:**
+  - Modular handlers across `functions/src/auth/`, `functions/src/events/`, `functions/src/booking/`, `functions/src/inventory/`, `functions/src/scheduled/`, `functions/src/admin/`, and `functions/src/middleware/`.
+- **What was wrong or incomplete:**
+  - Running `cd functions && npm run build` (`tsc`) failed in `functions/src/scheduled/expiryWorker.ts` with `TS2395`, `TS2440`, and `TS7022`: importing `expireStaleHolds` from `../inventory/inventoryService` collided with exporting `export const expireStaleHolds = onCall(...)` in the same file.
+- **What was changed manually:**
+  - Aliased the service import to `expireStaleHolds as expireStaleHoldsBatch` in `functions/src/scheduled/expiryWorker.ts` and updated both `scheduledExpireStaleHolds` and the callable `expireStaleHolds` handler to invoke `expireStaleHoldsBatch`.
+- **How the correction was tested:**
+  - Re-ran `cd functions && npm run build` -> exited with code `0` and generated `functions/lib/`.
+  - Verified live callable loading in Firebase Functions Emulator (`31` Cloud Functions initialized cleanly).
+- **Commit reference:** `feat: backend Cloud Functions, Firestore rules, and inventory engine`
+
+---
+
+## Entry 3 — Database-Level Concurrency & Preventing Overselling Under 100-User Contention
+
+- **Date:** 2026-11-27
+- **Prompt used:**
+  > Guarantee G1 (no overselling) and G5 (exact inventory equation) using `events/{eventId}` as the Firestore transaction serialization point. Test with 100 concurrent users competing for `capacity = 1` and 50 concurrent users competing for `capacity = 15` against the Firebase Emulator Suite.
+- **What the AI generated:**
+  - `createHoldTx` and `runSerializableTransaction` in `functions/src/inventory/inventoryService.ts`, plus `tests/concurrency/bookingEngine.emulator.test.ts`.
+- **What was wrong or incomplete:**
+  - First, in the initial emulator test run, creating 100 `FirebaseApp` client instances and firing 100 `registerUserProfile` HTTP calls simultaneously against the local Windows Functions Emulator caused Node child-process heap exhaustion (`FATAL ERROR: Zone Allocation failed - process out of memory`).
+  - Second, when 100 simultaneous `createHoldTx` transactions hit the Firestore Emulator (`cloud-firestore-emulator-v1.22.0.jar`), `firestore-debug.log` revealed `DatastoreException: Transaction lock timeout` in `ReactiveLockManager.acquireLocks`. Because `runSerializableTransaction` was configured with `maxAttempts: 10` inside `db.runTransaction` multiplied by `maxOuterRetries = 10` (up to 100 attempts per losing contender), the 100-way burst amplified lock waits and exceeded the 180s/300s test timeout.
+- **What was changed manually:**
+  - Updated `functions/src/utils/errors.ts` (`isContentionError`) to explicitly recognize `'lock timeout'` errors as retryable contention.
+  - Tuned `runSerializableTransaction` in `functions/src/inventory/inventoryService.ts` to `db.runTransaction(fn, { maxAttempts: 3 })` with `maxOuterRetries = 4` and jittered exponential backoff (`40 * 1.8^attempt + random(0..120)ms`), eliminating retry amplification while preserving strict transaction serialization on `events/{eventId}`.
+  - Updated `tests/concurrency/bookingEngine.emulator.test.ts` to provision the 100 independent test users via Admin SDK (`adminAuth.createUser` + `users/{uid}`), run 2-way and 4-way simultaneous HTTP Cloud Function races (`Test 6`), and run 100-way (`capacity = 1`) and 50-way (`capacity = 15`) `createHoldTx` bursts directly against the Firestore Emulator (`Test 7`).
+- **How the correction was tested:**
+  - Executed `npm run test:emulators` (`firebase emulators:exec --project seatura-demo --only auth,firestore,functions "vitest run tests/concurrency tests/integration tests/security"`):
+    - `Test 6`: 2-way final seat HTTP race -> exactly `1` winner; 4-way HTTP race (`capacity = 2`) -> exactly `2` winners, reconciled.
+    - `Test 7`: 100-user burst (`capacity = 1`) -> exactly `1` winner, `activeHeldSeats = 1`, `availableSeats = 0`; 50-user burst (`capacity = 15`, requesting 1–3 seats) -> `activeHeldSeats <= 15` and `reconciled === true`.
+- **Commit reference:** `test: add unit, security rules, and emulator concurrency test suites`
+
+---
+
+## Entry 4 — Idempotent Hold Confirmation, Ownership Authorization & Expiration Races
+
+- **Date:** 2026-11-27
+- **Prompt used:**
+  > Implement G2 (automatic hold expiration & expiry vs confirmation race), G3 (idempotent confirmation with deterministic `idempotencyKeys` document ID and request fingerprinting), and G4 (server-side ownership & cancellation protections).
+- **What the AI generated:**
+  - `confirmHoldTx`, `cancelHoldTx`, `cancelBookingTx`, and `expireSingleHoldTx` in `functions/src/inventory/inventoryService.ts`, plus `src/services/booking/idempotency.ts` and `firebase/firestore.rules`.
+- **What was wrong or incomplete:**
+  - Initially, if `confirmHoldTx` encountered an expired hold (`Date.now() > hold.expiresAt`), it rejected confirmation without immediately releasing the stale `activeHeldSeats`, relying on a subsequent scheduled run or lazy read. Also, `@firebase/rules-unit-testing@^3.0.4` conflicted with `firebase@^11.0.2` during `npm install` (`ERESOLVE`), and `firebase-tools` v15.34.0 rejected JDK 17 (`Error: firebase-tools no longer supports Java version before 21`).
+- **What was changed manually:**
+  - Updated `confirmHoldTx` to catch detected expired holds and immediately invoke `expireSingleHoldTx(holdId)` so seats return atomically without waiting for the next poll.
+  - Upgraded `@firebase/rules-unit-testing` to `^4.0.1` (matching `firebase: ^11.0.0`), added `src/vite-env.d.ts` and `firebase-admin` devDependency for emulator tests, and installed Eclipse Temurin JDK `21.0.13.1+2` for emulator execution.
+- **How the correction was tested:**
+  - Ran `npm run test:emulators`:
+    - `tests/security/firestoreRules.test.ts`: `5 passed (5)` (public vs draft reads, blocked direct client writes, IDOR protection, blocked role elevation, admin audit read).
+    - `tests/concurrency/bookingEngine.emulator.test.ts`: `5 passed (5)` covering idempotent replay, mismatched `holdId` rejection with same key, cross-user hold/booking confirm/cancel rejection, double-cancellation prevention, organizer isolation, and simultaneous expiration vs confirmation race yielding exact reconciled inventory.
+- **Commit reference:** `test: add unit, security rules, and emulator concurrency test suites`
+
+---
+
+## Entry 5 — Frontend Production Build & TypeScript Strictness Verification
+
+- **Date:** 2026-11-27
+- **Prompt used:**
+  > Verify the complete React + Vite + TypeScript + Three.js application compiles cleanly with strict TypeScript checking, code-split lazy routes, and zero production build errors.
+- **What the AI generated:**
+  - Complete public, auth, user, organizer, and admin pages in `src/pages/` and `EventArenaScene.tsx` 3D auditorium.
+- **What was wrong or incomplete:**
+  - Before clean dependency repair and `src/vite-env.d.ts`, `tsc -b` reported `ImportMeta.env` missing types and missing type declarations in a partially interrupted `node_modules` directory.
+- **What was changed manually:**
+  - Added `src/vite-env.d.ts` (`/// <reference types="vite/client" />`), performed a clean `node_modules` reinstall, and verified code-split chunk generation in `vite.config.ts`.
+- **How the correction was tested:**
+  - Executed `npm run build` (`tsc -b && vite build`) -> exited with code `0`, building `dist/index.html` and route/vendor chunks cleanly.
+- **Commit reference:** `docs: add architecture, schema, API, security, testing, deployment, and PROMPTS.md`
+
