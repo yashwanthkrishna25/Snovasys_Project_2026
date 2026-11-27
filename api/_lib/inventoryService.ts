@@ -1,0 +1,690 @@
+import crypto from 'node:crypto';
+import { ApiError, fail, isContentionError } from './errors';
+import { adminDb } from './firebaseAdmin';
+
+export const HOLD_TTL_MS = 120_000;
+export const MAX_SEATS_PER_HOLD = 500;
+export const EXPIRY_BATCH_SIZE = 50;
+
+export type UserRole = 'user' | 'organizer' | 'admin';
+
+export const EVENT_CATEGORIES = [
+  'Music',
+  'Technology',
+  'Education',
+  'Business',
+  'Sports',
+  'Workshops',
+  'Art and Culture',
+  'Entertainment',
+] as const;
+
+export function sha256Hex(value: string): string {
+  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+}
+
+export function deriveIdempotencyDocId(userId: string, keyHash: string): string {
+  return sha256Hex(`${userId}:${keyHash}`);
+}
+
+export function buildRequestFingerprint(holdId: string, userId: string): string {
+  return sha256Hex(`confirmHold:${userId}:${holdId}`);
+}
+
+export function generateBookingReference(): string {
+  const random = crypto.randomBytes(3).toString('hex').toUpperCase();
+  const timePart = Date.now().toString(36).slice(-4).toUpperCase();
+  return `SEA-${timePart}-${random}`;
+}
+
+export function computeAvailableSeats(
+  capacity: number,
+  activeHeldSeats: number,
+  confirmedSeats: number
+): number {
+  return capacity - activeHeldSeats - confirmedSeats;
+}
+
+export function assertInventoryInvariant(
+  capacity: number,
+  activeHeldSeats: number,
+  confirmedSeats: number
+): void {
+  if (
+    !Number.isInteger(capacity) ||
+    !Number.isInteger(activeHeldSeats) ||
+    !Number.isInteger(confirmedSeats)
+  ) {
+    fail('internal', 'Inventory counters must remain integers.');
+  }
+  if (activeHeldSeats < 0 || confirmedSeats < 0 || capacity < 0) {
+    fail('internal', 'Inventory counters cannot become negative.');
+  }
+  if (activeHeldSeats + confirmedSeats > capacity) {
+    fail('failed-precondition', 'Inventory invariant violated: held + confirmed exceeds capacity.');
+  }
+}
+
+export async function writeAuditLog(params: {
+  action: string;
+  actorId: string;
+  actorRole: UserRole | 'system';
+  resourceType: string;
+  resourceId: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  const logRef = adminDb.collection('auditLogs').doc();
+  await logRef.set({
+    logId: logRef.id,
+    action: params.action,
+    actorId: params.actorId,
+    actorRole: params.actorRole,
+    resourceType: params.resourceType,
+    resourceId: params.resourceId,
+    timestamp: Date.now(),
+    metadata: params.metadata ?? {},
+  });
+}
+
+export async function createUserNotification(params: {
+  userId: string;
+  title: string;
+  message: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+}): Promise<void> {
+  const ref = adminDb.collection('notifications').doc();
+  await ref.set({
+    notificationId: ref.id,
+    userId: params.userId,
+    title: params.title,
+    message: params.message,
+    type: params.type,
+    read: false,
+    createdAt: Date.now(),
+  });
+}
+
+async function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function runSerializableTransaction<T>(
+  fn: (tx: FirebaseFirestore.Transaction) => Promise<T>,
+  maxOuterRetries = 4
+): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await adminDb.runTransaction(fn, { maxAttempts: 3 });
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      if (isContentionError(err) && attempt < maxOuterRetries) {
+        attempt += 1;
+        const backoffMs = Math.min(500, 40 * Math.pow(1.8, attempt)) + Math.random() * 120;
+        await sleep(backoffMs);
+        continue;
+      }
+      if (isContentionError(err)) {
+        fail('aborted', 'High concurrent booking traffic. Please retry your request.');
+      }
+      throw err;
+    }
+  }
+}
+
+export async function expireSingleHoldTx(holdId: string): Promise<boolean> {
+  return runSerializableTransaction(async (tx) => {
+    const holdRef = adminDb.collection('holds').doc(holdId);
+    const holdSnap = await tx.get(holdRef);
+    if (!holdSnap.exists) return false;
+
+    const hold = holdSnap.data()!;
+    const now = Date.now();
+    if (hold.status !== 'active' || Number(hold.expiresAt) > now) {
+      return false;
+    }
+
+    const eventRef = adminDb.collection('events').doc(String(hold.eventId));
+    const eventSnap = await tx.get(eventRef);
+    if (!eventSnap.exists) {
+      tx.update(holdRef, { status: 'expired' });
+      return true;
+    }
+
+    const event = eventSnap.data()!;
+    const capacity = Number(event.capacity);
+    const currentHeld = Number(event.activeHeldSeats ?? 0);
+    const confirmedSeats = Number(event.confirmedSeats ?? 0);
+    const seatCount = Number(hold.seatCount);
+
+    const newActiveHeldSeats = Math.max(0, currentHeld - seatCount);
+    const newAvailableSeats = computeAvailableSeats(capacity, newActiveHeldSeats, confirmedSeats);
+    assertInventoryInvariant(capacity, newActiveHeldSeats, confirmedSeats);
+
+    tx.update(holdRef, { status: 'expired' });
+    tx.update(eventRef, {
+      activeHeldSeats: newActiveHeldSeats,
+      availableSeats: newAvailableSeats,
+      updatedAt: now,
+    });
+
+    return true;
+  });
+}
+
+export async function expireStaleHoldsBatch(
+  eventId?: string,
+  maxToProcess = 200
+): Promise<{ scannedCount: number; expiredCount: number }> {
+  let scannedCount = 0;
+  let expiredCount = 0;
+
+  while (scannedCount < maxToProcess) {
+    const now = Date.now();
+    let query = adminDb
+      .collection('holds')
+      .where('status', '==', 'active')
+      .where('expiresAt', '<=', now)
+      .orderBy('expiresAt', 'asc')
+      .limit(Math.min(EXPIRY_BATCH_SIZE, maxToProcess - scannedCount));
+
+    if (eventId) {
+      query = adminDb
+        .collection('holds')
+        .where('eventId', '==', eventId)
+        .where('status', '==', 'active')
+        .where('expiresAt', '<=', now)
+        .orderBy('expiresAt', 'asc')
+        .limit(Math.min(EXPIRY_BATCH_SIZE, maxToProcess - scannedCount));
+    }
+
+    const snap = await query.get();
+    if (snap.empty) break;
+
+    scannedCount += snap.size;
+    for (const docSnap of snap.docs) {
+      const released = await expireSingleHoldTx(docSnap.id);
+      if (released) {
+        expiredCount += 1;
+      }
+    }
+
+    if (snap.size < EXPIRY_BATCH_SIZE) break;
+  }
+
+  return { scannedCount, expiredCount };
+}
+
+export async function createHoldTx(params: {
+  userId: string;
+  eventId: string;
+  seatCount: number;
+}): Promise<Record<string, unknown>> {
+  const { userId, eventId, seatCount } = params;
+
+  if (!eventId || typeof eventId !== 'string') {
+    fail('invalid-argument', 'A valid eventId is required.');
+  }
+  if (
+    typeof seatCount !== 'number' ||
+    !Number.isFinite(seatCount) ||
+    !Number.isInteger(seatCount) ||
+    seatCount < 1 ||
+    seatCount > MAX_SEATS_PER_HOLD
+  ) {
+    fail(
+      'invalid-argument',
+      `seatCount must be a positive integer between 1 and ${MAX_SEATS_PER_HOLD}.`
+    );
+  }
+
+  await expireStaleHoldsBatch(eventId, 100);
+  const holdRef = adminDb.collection('holds').doc();
+
+  return runSerializableTransaction(async (tx) => {
+    const eventRef = adminDb.collection('events').doc(eventId);
+    const eventSnap = await tx.get(eventRef);
+
+    if (!eventSnap.exists) {
+      fail('not-found', 'Event not found.');
+    }
+
+    const event = eventSnap.data()!;
+    if (event.status !== 'published') {
+      fail('failed-precondition', 'This event is not currently open for booking.');
+    }
+
+    const capacity = Number(event.capacity);
+    const activeHeldSeats = Number(event.activeHeldSeats ?? 0);
+    const confirmedSeats = Number(event.confirmedSeats ?? 0);
+    const available = computeAvailableSeats(capacity, activeHeldSeats, confirmedSeats);
+
+    if (seatCount > available) {
+      fail(
+        'failed-precondition',
+        available <= 0
+          ? 'No seats are currently available for this event.'
+          : `Only ${available} seat(s) available.`
+      );
+    }
+
+    const now = Date.now();
+    const expiresAt = now + HOLD_TTL_MS;
+    const newActiveHeldSeats = activeHeldSeats + seatCount;
+    const newAvailableSeats = computeAvailableSeats(capacity, newActiveHeldSeats, confirmedSeats);
+
+    assertInventoryInvariant(capacity, newActiveHeldSeats, confirmedSeats);
+
+    const holdDoc = {
+      holdId: holdRef.id,
+      eventId,
+      eventTitle: String(event.title ?? ''),
+      eventDate: String(event.eventDate ?? ''),
+      eventVenue: `${String(event.venue ?? '')}, ${String(event.city ?? '')}`,
+      userId,
+      seatCount,
+      status: 'active',
+      createdAt: now,
+      expiresAt,
+      confirmedAt: null,
+      cancelledAt: null,
+    };
+
+    tx.set(holdRef, holdDoc);
+    tx.update(eventRef, {
+      activeHeldSeats: newActiveHeldSeats,
+      availableSeats: newAvailableSeats,
+      updatedAt: now,
+    });
+
+    return holdDoc;
+  });
+}
+
+export async function confirmHoldTx(params: {
+  userId: string;
+  holdId: string;
+  idempotencyKey: string;
+}): Promise<{ booking: Record<string, unknown>; idempotentReplay: boolean }> {
+  const { userId, holdId } = params;
+  const idempotencyKey = typeof params.idempotencyKey === 'string' ? params.idempotencyKey.trim() : '';
+
+  if (!holdId || typeof holdId !== 'string') {
+    fail('invalid-argument', 'A valid holdId is required.');
+  }
+  if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 256) {
+    fail('invalid-argument', 'A valid idempotencyKey (8-256 characters) is required.');
+  }
+
+  const keyHash = sha256Hex(idempotencyKey);
+  const idempotencyDocId = deriveIdempotencyDocId(userId, keyHash);
+  const requestFingerprint = buildRequestFingerprint(holdId, userId);
+
+  const bookingRef = adminDb.collection('bookings').doc();
+  const bookingReference = generateBookingReference();
+
+  let expiredHoldDetected = false;
+
+  try {
+    const result = await runSerializableTransaction(async (tx) => {
+      const idempotencyRef = adminDb.collection('idempotencyKeys').doc(idempotencyDocId);
+      const idempotencySnap = await tx.get(idempotencyRef);
+
+      if (idempotencySnap.exists) {
+        const existing = idempotencySnap.data()!;
+        if (existing.requestFingerprint !== requestFingerprint) {
+          fail(
+            'already-exists',
+            'This idempotency key was already used for a different confirmation request.'
+          );
+        }
+        return {
+          booking: existing.result as Record<string, unknown>,
+          idempotentReplay: true,
+        };
+      }
+
+      const holdRef = adminDb.collection('holds').doc(holdId);
+      const holdSnap = await tx.get(holdRef);
+      if (!holdSnap.exists) {
+        fail('not-found', 'Hold not found.');
+      }
+
+      const hold = holdSnap.data()!;
+      if (hold.userId !== userId) {
+        fail('permission-denied', 'You are not authorized to confirm another user’s hold.');
+      }
+
+      if (hold.status !== 'active') {
+        fail(
+          'failed-precondition',
+          `Cannot confirm hold because its current status is "${String(hold.status)}".`
+        );
+      }
+
+      const now = Date.now();
+      if (now > Number(hold.expiresAt)) {
+        expiredHoldDetected = true;
+        fail('failed-precondition', 'This hold has expired and can no longer be confirmed.');
+      }
+
+      const eventRef = adminDb.collection('events').doc(String(hold.eventId));
+      const eventSnap = await tx.get(eventRef);
+      if (!eventSnap.exists) {
+        fail('not-found', 'Associated event no longer exists.');
+      }
+
+      const event = eventSnap.data()!;
+      const capacity = Number(event.capacity);
+      const activeHeldSeats = Number(event.activeHeldSeats ?? 0);
+      const confirmedSeats = Number(event.confirmedSeats ?? 0);
+      const seatCount = Number(hold.seatCount);
+
+      const newActiveHeldSeats = activeHeldSeats - seatCount;
+      const newConfirmedSeats = confirmedSeats + seatCount;
+      const newAvailableSeats = computeAvailableSeats(
+        capacity,
+        newActiveHeldSeats,
+        newConfirmedSeats
+      );
+
+      assertInventoryInvariant(capacity, newActiveHeldSeats, newConfirmedSeats);
+
+      const bookingDoc = {
+        bookingId: bookingRef.id,
+        eventId: String(hold.eventId),
+        eventTitle: String(event.title ?? hold.eventTitle ?? ''),
+        eventDate: String(event.eventDate ?? hold.eventDate ?? ''),
+        eventStartTime: String(event.startTime ?? ''),
+        eventVenue: String(event.venue ?? ''),
+        eventCity: String(event.city ?? ''),
+        userId,
+        holdId,
+        seatCount,
+        status: 'confirmed',
+        idempotencyKeyHash: keyHash,
+        createdAt: now,
+        confirmedAt: now,
+        cancelledAt: null,
+        bookingReference,
+      };
+
+      tx.set(bookingRef, bookingDoc);
+      tx.update(holdRef, { status: 'confirmed', confirmedAt: now });
+      tx.set(idempotencyRef, {
+        idempotencyDocumentId: idempotencyDocId,
+        userId,
+        keyHash,
+        requestFingerprint,
+        bookingId: bookingRef.id,
+        result: bookingDoc,
+        createdAt: now,
+      });
+      tx.update(eventRef, {
+        activeHeldSeats: newActiveHeldSeats,
+        confirmedSeats: newConfirmedSeats,
+        availableSeats: newAvailableSeats,
+        updatedAt: now,
+      });
+
+      return { booking: bookingDoc, idempotentReplay: false };
+    });
+
+    if (!result.idempotentReplay) {
+      await createUserNotification({
+        userId,
+        title: 'Booking Confirmed',
+        message: `Reservation ${String(result.booking.bookingReference)} confirmed for ${String(
+          result.booking.eventTitle
+        )} (${String(result.booking.seatCount)} seat(s)).`,
+        type: 'success',
+      });
+    }
+
+    return result;
+  } catch (err) {
+    if (expiredHoldDetected) {
+      await expireSingleHoldTx(holdId).catch(() => false);
+    }
+    throw err;
+  }
+}
+
+export async function cancelHoldTx(params: {
+  userId: string;
+  holdId: string;
+}): Promise<{ holdId: string; status: 'cancelled' }> {
+  const { userId, holdId } = params;
+  if (!holdId || typeof holdId !== 'string') {
+    fail('invalid-argument', 'A valid holdId is required.');
+  }
+
+  return runSerializableTransaction(async (tx) => {
+    const holdRef = adminDb.collection('holds').doc(holdId);
+    const holdSnap = await tx.get(holdRef);
+    if (!holdSnap.exists) fail('not-found', 'Hold not found.');
+
+    const hold = holdSnap.data()!;
+    if (hold.userId !== userId) {
+      fail('permission-denied', 'You are not authorized to cancel another user’s hold.');
+    }
+    if (hold.status !== 'active') {
+      fail('failed-precondition', `Hold cannot be cancelled (status: ${String(hold.status)}).`);
+    }
+
+    const eventRef = adminDb.collection('events').doc(String(hold.eventId));
+    const eventSnap = await tx.get(eventRef);
+    const now = Date.now();
+
+    tx.update(holdRef, { status: 'cancelled', cancelledAt: now });
+
+    if (eventSnap.exists) {
+      const event = eventSnap.data()!;
+      const capacity = Number(event.capacity);
+      const activeHeldSeats = Number(event.activeHeldSeats ?? 0);
+      const confirmedSeats = Number(event.confirmedSeats ?? 0);
+      const seatCount = Number(hold.seatCount);
+
+      const newActiveHeldSeats = Math.max(0, activeHeldSeats - seatCount);
+      const newAvailableSeats = computeAvailableSeats(
+        capacity,
+        newActiveHeldSeats,
+        confirmedSeats
+      );
+      assertInventoryInvariant(capacity, newActiveHeldSeats, confirmedSeats);
+
+      tx.update(eventRef, {
+        activeHeldSeats: newActiveHeldSeats,
+        availableSeats: newAvailableSeats,
+        updatedAt: now,
+      });
+    }
+
+    return { holdId, status: 'cancelled' as const };
+  });
+}
+
+export async function cancelBookingTx(params: {
+  actorId: string;
+  actorRole: UserRole;
+  bookingId: string;
+  reason?: string;
+}): Promise<{ bookingId: string; status: 'cancelled' }> {
+  const { actorId, actorRole, bookingId, reason } = params;
+  if (!bookingId || typeof bookingId !== 'string') {
+    fail('invalid-argument', 'A valid bookingId is required.');
+  }
+
+  const outcome = await runSerializableTransaction(async (tx) => {
+    const bookingRef = adminDb.collection('bookings').doc(bookingId);
+    const bookingSnap = await tx.get(bookingRef);
+    if (!bookingSnap.exists) fail('not-found', 'Booking not found.');
+
+    const booking = bookingSnap.data()!;
+    if (booking.userId !== actorId && actorRole !== 'admin') {
+      fail('permission-denied', 'You are not authorized to cancel another user’s booking.');
+    }
+    if (booking.status !== 'confirmed') {
+      fail(
+        'failed-precondition',
+        `Booking cannot be cancelled (status: ${String(booking.status)}).`
+      );
+    }
+
+    const eventRef = adminDb.collection('events').doc(String(booking.eventId));
+    const eventSnap = await tx.get(eventRef);
+    const now = Date.now();
+
+    tx.update(bookingRef, { status: 'cancelled', cancelledAt: now });
+
+    if (eventSnap.exists) {
+      const event = eventSnap.data()!;
+      const capacity = Number(event.capacity);
+      const activeHeldSeats = Number(event.activeHeldSeats ?? 0);
+      const confirmedSeats = Number(event.confirmedSeats ?? 0);
+      const seatCount = Number(booking.seatCount);
+
+      const newConfirmedSeats = Math.max(0, confirmedSeats - seatCount);
+      const newAvailableSeats = computeAvailableSeats(
+        capacity,
+        activeHeldSeats,
+        newConfirmedSeats
+      );
+      assertInventoryInvariant(capacity, activeHeldSeats, newConfirmedSeats);
+
+      tx.update(eventRef, {
+        confirmedSeats: newConfirmedSeats,
+        availableSeats: newAvailableSeats,
+        updatedAt: now,
+      });
+    }
+
+    return {
+      bookingId,
+      targetUserId: String(booking.userId),
+      bookingReference: String(booking.bookingReference ?? ''),
+      eventTitle: String(booking.eventTitle ?? ''),
+    };
+  });
+
+  if (actorRole === 'admin') {
+    await writeAuditLog({
+      action: 'ADMIN_CANCEL_BOOKING',
+      actorId,
+      actorRole,
+      resourceType: 'booking',
+      resourceId: bookingId,
+      metadata: {
+        bookingReference: outcome.bookingReference,
+        targetUserId: outcome.targetUserId,
+        reason: reason ?? 'Administrative cancellation',
+      },
+    });
+  }
+
+  await createUserNotification({
+    userId: outcome.targetUserId,
+    title: 'Booking Cancelled',
+    message: `Booking ${outcome.bookingReference} for ${outcome.eventTitle} has been cancelled and seats were released.`,
+    type: 'warning',
+  });
+
+  return { bookingId, status: 'cancelled' };
+}
+
+export async function reconcileEventInventoryTx(params: {
+  eventId: string;
+  actorId: string;
+  actorRole: UserRole;
+  applyFix?: boolean;
+}) {
+  const { eventId, actorId, actorRole, applyFix = false } = params;
+
+  await expireStaleHoldsBatch(eventId, 200);
+
+  const [activeHoldsSnap, confirmedBookingsSnap] = await Promise.all([
+    adminDb
+      .collection('holds')
+      .where('eventId', '==', eventId)
+      .where('status', '==', 'active')
+      .get(),
+    adminDb
+      .collection('bookings')
+      .where('eventId', '==', eventId)
+      .where('status', '==', 'confirmed')
+      .get(),
+  ]);
+
+  const actualActiveHoldSeats = activeHoldsSnap.docs.reduce(
+    (sum, doc) => sum + Number(doc.data().seatCount ?? 0),
+    0
+  );
+  const actualConfirmedBookingSeats = confirmedBookingsSnap.docs.reduce(
+    (sum, doc) => sum + Number(doc.data().seatCount ?? 0),
+    0
+  );
+
+  const report = await runSerializableTransaction(async (tx) => {
+    const eventRef = adminDb.collection('events').doc(eventId);
+    const eventSnap = await tx.get(eventRef);
+    if (!eventSnap.exists) fail('not-found', 'Event not found.');
+
+    const event = eventSnap.data()!;
+    const capacity = Number(event.capacity);
+    const storedHeld = Number(event.activeHeldSeats ?? 0);
+    const storedConfirmed = Number(event.confirmedSeats ?? 0);
+    const storedAvailable = Number(event.availableSeats ?? 0);
+
+    const calculatedFromCounters = computeAvailableSeats(capacity, storedHeld, storedConfirmed);
+    const calculatedFromLedger = computeAvailableSeats(
+      capacity,
+      actualActiveHoldSeats,
+      actualConfirmedBookingSeats
+    );
+
+    const countersMatchEquation = storedAvailable === calculatedFromCounters;
+    const countersMatchLedger =
+      storedHeld === actualActiveHoldSeats && storedConfirmed === actualConfirmedBookingSeats;
+    const reconciled = countersMatchEquation && countersMatchLedger;
+
+    if (applyFix && !reconciled) {
+      assertInventoryInvariant(capacity, actualActiveHoldSeats, actualConfirmedBookingSeats);
+      tx.update(eventRef, {
+        activeHeldSeats: actualActiveHoldSeats,
+        confirmedSeats: actualConfirmedBookingSeats,
+        availableSeats: calculatedFromLedger,
+        updatedAt: Date.now(),
+      });
+    }
+
+    return {
+      eventId,
+      title: String(event.title ?? ''),
+      status: String(event.status ?? 'draft'),
+      capacity,
+      activeHeldSeats: applyFix ? actualActiveHoldSeats : storedHeld,
+      confirmedSeats: applyFix ? actualConfirmedBookingSeats : storedConfirmed,
+      storedAvailableSeats: applyFix ? calculatedFromLedger : storedAvailable,
+      calculatedAvailableSeats: applyFix ? calculatedFromLedger : calculatedFromCounters,
+      actualActiveHoldSeats,
+      actualConfirmedBookingSeats,
+      reconciled: applyFix ? true : reconciled,
+      discrepancy: storedAvailable - calculatedFromLedger,
+      fixed: applyFix && !reconciled,
+    };
+  });
+
+  if (report.fixed) {
+    await writeAuditLog({
+      action: 'RECONCILE_INVENTORY',
+      actorId,
+      actorRole,
+      resourceType: 'event',
+      resourceId: eventId,
+      metadata: report,
+    });
+  }
+
+  return report;
+}
+

@@ -1,6 +1,5 @@
 {
   "projects": {
-    "default": "seatura-demo"
+    "default": "seatura-event-booking"
   }
 }
-

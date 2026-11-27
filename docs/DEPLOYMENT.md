@@ -1,41 +1,63 @@
 # SEATURA — Production Deployment Guide
 
-## Prerequisites
+SEATURA supports two production deployment topologies:
+1. **Free Tier (Vercel Frontend + Vercel Serverless `/api` + Free Firebase Spark Auth & Firestore)** — **$0 / no billing card required**
+2. **Firebase Native (Firebase Hosting + Firebase Cloud Functions v2 + Cloud Scheduler)** — requires Firebase **Blaze** billing plan
 
-1. **Firebase Project:** Create a project in the [Firebase Console](https://console.firebase.google.com/).
-2. **Billing Plan Note (Important):**
-   - Firebase Hosting and Cloud Firestore have free Spark-tier quotas, **however Cloud Functions v2 (Cloud Run / Artifact Registry) and Cloud Scheduler (`scheduledExpireStaleHolds`) require the Blaze (pay-as-you-go) billing plan** in Firebase.
-   - Without Blaze enabled, Cloud Functions deployment will be rejected by GCP/Firebase CLI. Lazy expiry (`expireStaleHolds` triggered on event/availability/hold reads) continues to protect correctness even during local emulation, while production scheduled background cleanup relies on Cloud Scheduler under Blaze.
-3. **Authentication Providers:** Enable **Email/Password** (and optionally **Google**) in Firebase Console → Authentication → Sign-in method.
-4. **Cloud Firestore:** Create the Firestore database in production mode in your chosen region.
+---
 
-## Deployment Steps
+## Option A: 100% Free Deployment (Vercel + Firebase Spark)
 
-1. **Configure `.env`:**
-   Copy `.env.example` to `.env`, set `VITE_USE_FIREBASE_EMULATORS=false`, and populate your Firebase Web App credentials (`VITE_FIREBASE_*`).
-2. **Select Firebase Project:**
+### 1. Firebase Console Setup (Free Spark Plan)
+1. Open your Firebase project (`seatura-event-booking`) in the [Firebase Console](https://console.firebase.google.com/).
+2. **Authentication:** Go to **Build → Authentication → Sign-in method** and enable **Email/Password**.
+3. **Firestore Database:** Go to **Build → Firestore Database → Create database** in Production mode.
+4. **Deploy Free Firestore Rules & Composite Indexes:**
    ```bash
-   firebase use <your-firebase-project-id>
-   ```
-3. **Deploy Firestore Security Rules & Composite Indexes:**
-   ```bash
+   firebase login --reauth
+   firebase use seatura-event-booking
    firebase deploy --only firestore:rules,firestore:indexes
    ```
-4. **Build & Deploy Cloud Functions:**
+   *(Deploying Firestore rules and indexes is free on the Spark plan.)*
+5. **Generate a Firebase Service Account Key (for Vercel Server API):**
+   - Go to **Project Settings → Service accounts → Generate new private key** and download the JSON file locally (do **not** commit it to Git).
+
+### 2. Deploy to Vercel (Free Hobby Plan)
+1. Push your repository to GitHub (keep it private if required by challenge rules).
+2. Import the repository in [Vercel](https://vercel.com/new).
+3. Add these **Environment Variables** in Vercel Project Settings:
+   - `VITE_FIREBASE_API_KEY`
+   - `VITE_FIREBASE_AUTH_DOMAIN`
+   - `VITE_FIREBASE_PROJECT_ID`
+   - `VITE_FIREBASE_STORAGE_BUCKET`
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
+   - `VITE_FIREBASE_APP_ID`
+   - `VITE_USE_FIREBASE_EMULATORS=false`
+   - `VITE_API_TRANSPORT=vercel`
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` → paste the single-line JSON contents of your downloaded Service Account key *(server-only; do NOT prefix with `VITE_`)*.
+4. Click **Deploy**. Vercel builds `dist/` and deploys `api/rpc/[fn].ts` + `api/cron/expire-holds.ts` (only 2 Serverless Functions, well within Vercel Hobby's 12-function limit).
+5. **Authorize Vercel Domain in Firebase Auth:**
+   - Copy your deployed Vercel URL (e.g. `https://seatura-event-booking.vercel.app`).
+   - Add that hostname in **Firebase Console → Authentication → Settings → Authorized domains**.
+
+### 3. Provision Initial Admin Account
+1. Register your account on `/register` on the live Vercel site.
+2. Copy your **UID** from **Firebase Console → Authentication → Users**.
+3. Run the server-side bootstrap script locally:
+   ```bash
+   node scripts/bootstrapAdmin.mjs C:\path\to\serviceAccountKey.json YOUR_UID
+   ```
+4. Delete the local `serviceAccountKey.json` file, then log out and log back in on the live site.
+
+---
+
+## Option B: Firebase Native Deployment (Requires Firebase Blaze Plan)
+
+If you upgrade to Firebase **Blaze**:
+1. Set `VITE_API_TRANSPORT=firebase` and `VITE_USE_FIREBASE_EMULATORS=false` in `.env`.
+2. Deploy everything to Firebase:
    ```bash
    cd functions && npm run build && cd ..
-   firebase deploy --only functions
+   firebase deploy --only firestore:rules,firestore:indexes,functions,hosting
    ```
-5. **Provision Initial Admin User (Server-Side Only):**
-   Set custom claim `{ role: "admin" }` and `users/{uid}.role = "admin"` via Firebase Admin SDK using a local service account script (never commit service account keys).
-6. **Build & Deploy Frontend Hosting:**
-   ```bash
-   npm run build
-   firebase deploy --only hosting
-   ```
-7. **Post-Deployment Verification:**
-   - Open the public Hosting URL in an incognito window.
-   - Register a user, verify Firestore profile creation (`role: "user"`).
-   - Sign in as an organizer, create & publish a test event.
-   - Hold seats, observe the 120s countdown, test idempotent confirmation and cancellation, and verify `/admin/inventory` reconciliation reports `Balanced`.
-
+3. Scheduled 1-minute hold cleanup (`scheduledExpireStaleHolds`) runs automatically via Cloud Scheduler under Blaze.

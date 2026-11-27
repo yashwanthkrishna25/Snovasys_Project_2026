@@ -56,7 +56,44 @@ export const firebaseFunctions = functionsInstance;
 export const isGoogleAuthEnabled = import.meta.env.VITE_ENABLE_GOOGLE_AUTH === 'true';
 export const isEmulatorMode = useEmulators;
 
+const useVercelApiTransport =
+  !useEmulators && import.meta.env.VITE_API_TRANSPORT !== 'firebase';
+
 export async function callCloudFunction<TReq, TRes>(name: string, payload?: TReq): Promise<TRes> {
+  if (useVercelApiTransport) {
+    const idToken = authInstance?.currentUser
+      ? await authInstance.currentUser.getIdToken()
+      : null;
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (idToken) {
+      headers.Authorization = `Bearer ${idToken}`;
+    }
+
+    const res = await fetch(`/api/rpc/${encodeURIComponent(name)}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ data: payload ?? {} }),
+    });
+
+    const json = (await res.json().catch(() => ({}))) as {
+      result?: TRes;
+      error?: { code?: string; message?: string };
+    };
+
+    if (!res.ok || json.error) {
+      const err = new Error(json.error?.message || `Request failed (${res.status})`) as Error & {
+        code?: string;
+      };
+      err.code = json.error?.code || 'internal';
+      throw err;
+    }
+
+    return json.result as TRes;
+  }
+
   if (!functionsInstance) {
     throw new Error(
       'Firebase is not configured. Add VITE_FIREBASE_* variables to .env or enable VITE_USE_FIREBASE_EMULATORS=true.'

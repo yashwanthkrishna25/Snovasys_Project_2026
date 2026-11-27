@@ -1,0 +1,794 @@
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import { z } from 'zod';
+import { fail } from './errors';
+import { adminAuth, adminDb } from './firebaseAdmin';
+import {
+  assertInventoryInvariant,
+  cancelBookingTx,
+  cancelHoldTx,
+  computeAvailableSeats,
+  confirmHoldTx,
+  createHoldTx,
+  createUserNotification,
+  EVENT_CATEGORIES,
+  expireStaleHoldsBatch,
+  reconcileEventInventoryTx,
+  runSerializableTransaction,
+  writeAuditLog,
+  type UserRole,
+} from './inventoryService';
+
+export interface AuthContext {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  emailVerified: boolean;
+}
+
+async function resolveOptionalToken(authHeader?: string): Promise<DecodedIdToken | null> {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) return null;
+  try {
+    return await adminAuth.verifyIdToken(token);
+  } catch {
+    fail('unauthenticated', 'Invalid or expired authentication token.');
+  }
+}
+
+async function requireAuth(authHeader?: string): Promise<AuthContext> {
+  const decoded = await resolveOptionalToken(authHeader);
+  if (!decoded?.uid) {
+    fail('unauthenticated', 'Authentication is required to perform this action.');
+  }
+
+  const uid = decoded.uid;
+  const userSnap = await adminDb.collection('users').doc(uid).get();
+  const tokenRole = decoded.role as UserRole | undefined;
+
+  if (!userSnap.exists) {
+    const fallbackRole: UserRole =
+      tokenRole === 'admin' || tokenRole === 'organizer' ? tokenRole : 'user';
+    return {
+      uid,
+      email: decoded.email || '',
+      displayName: (decoded.name as string) || 'Guest',
+      role: fallbackRole,
+      emailVerified: Boolean(decoded.email_verified),
+    };
+  }
+
+  const data = userSnap.data()!;
+  if (data.status === 'suspended') {
+    fail('permission-denied', 'Your account has been suspended. Please contact support.');
+  }
+
+  const effectiveRole: UserRole =
+    tokenRole === 'admin' || data.role === 'admin'
+      ? tokenRole === 'admin'
+        ? 'admin'
+        : 'user'
+      : tokenRole === 'organizer' || data.role === 'organizer'
+        ? 'organizer'
+        : 'user';
+
+  return {
+    uid,
+    email: (data.email as string) || decoded.email || '',
+    displayName: (data.displayName as string) || 'Guest',
+    role: effectiveRole,
+    emailVerified: Boolean(decoded.email_verified ?? data.emailVerified),
+  };
+}
+
+async function requireRole(authHeader: string | undefined, allowedRoles: UserRole[]) {
+  const ctx = await requireAuth(authHeader);
+  if (!allowedRoles.includes(ctx.role)) {
+    fail('permission-denied', 'You do not have permission to perform this action.');
+  }
+  return ctx;
+}
+
+function toSlug(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+const eventPayloadSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  description: z.string().trim().min(20).max(3000),
+  category: z.enum(EVENT_CATEGORIES),
+  coverImage: z.string().trim().url(),
+  gallery: z.array(z.string().trim().url()).optional().default([]),
+  venue: z.string().trim().min(2).max(120),
+  city: z.string().trim().min(2).max(80),
+  country: z.string().trim().min(2).max(80),
+  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  startTime: z.string().regex(/^\d{2}:\d{2}$/),
+  endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  capacity: z.number().int().min(1).max(100000),
+  status: z.enum(['draft', 'published']).optional().default('published'),
+});
+
+export async function dispatchRpc(
+  fnName: string,
+  rawData: unknown,
+  authHeader?: string
+): Promise<unknown> {
+  const data = (rawData && typeof rawData === 'object' ? rawData : {}) as Record<string, unknown>;
+
+  switch (fnName) {
+    case 'registerUserProfile': {
+      const decoded = await resolveOptionalToken(authHeader);
+      if (!decoded?.uid) fail('unauthenticated', 'Authentication required.');
+      const parsed = z
+        .object({
+          displayName: z.string().trim().min(2).max(80),
+          photoURL: z.string().trim().url().nullable().optional(),
+        })
+        .safeParse(data);
+      if (!parsed.success) {
+        fail('invalid-argument', parsed.error.issues[0]?.message ?? 'Invalid profile payload.');
+      }
+
+      const uid = decoded.uid;
+      const userRef = adminDb.collection('users').doc(uid);
+      const existing = await userRef.get();
+      if (existing.exists) {
+        return { profile: existing.data() };
+      }
+
+      const now = Date.now();
+      const profile = {
+        uid,
+        displayName: parsed.data.displayName,
+        email: decoded.email || '',
+        photoURL: parsed.data.photoURL ?? null,
+        role: 'user',
+        status: 'active',
+        emailVerified: Boolean(decoded.email_verified),
+        createdAt: now,
+        updatedAt: now,
+      };
+      await userRef.set(profile);
+      const userRec = await adminAuth.getUser(uid);
+      if (!userRec.customClaims?.role) {
+        await adminAuth.setCustomUserClaims(uid, { ...(userRec.customClaims ?? {}), role: 'user' });
+      }
+      await writeAuditLog({
+        action: 'USER_REGISTERED',
+        actorId: uid,
+        actorRole: 'user',
+        resourceType: 'user',
+        resourceId: uid,
+        metadata: { email: profile.email },
+      });
+      return { profile };
+    }
+
+    case 'getUserProfile': {
+      const ctx = await requireAuth(authHeader);
+      const snap = await adminDb.collection('users').doc(ctx.uid).get();
+      if (!snap.exists) fail('not-found', 'User profile not found.');
+      return { profile: snap.data() };
+    }
+
+    case 'updateUserProfile': {
+      const ctx = await requireAuth(authHeader);
+      const parsed = z
+        .object({
+          displayName: z.string().trim().min(2).max(80),
+          photoURL: z.string().trim().url().or(z.literal('')).nullable().optional(),
+        })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid profile update payload.');
+
+      await adminDb
+        .collection('users')
+        .doc(ctx.uid)
+        .update({
+          displayName: parsed.data.displayName,
+          photoURL: parsed.data.photoURL ? parsed.data.photoURL : null,
+          updatedAt: Date.now(),
+        });
+      const updated = (await adminDb.collection('users').doc(ctx.uid).get()).data();
+      return { profile: updated };
+    }
+
+    case 'assignOrganizerRole': {
+      const adminCtx = await requireRole(authHeader, ['admin']);
+      const parsed = z
+        .object({ targetUid: z.string().min(1), role: z.enum(['user', 'organizer']) })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid role assignment payload.');
+
+      const { targetUid, role } = parsed.data;
+      const userRef = adminDb.collection('users').doc(targetUid);
+      const userSnap = await userRef.get();
+      if (!userSnap.exists) fail('not-found', 'Target user not found.');
+      if (userSnap.data()?.role === 'admin') {
+        fail('failed-precondition', 'Cannot modify an administrator role via this endpoint.');
+      }
+
+      const userRecord = await adminAuth.getUser(targetUid);
+      await adminAuth.setCustomUserClaims(targetUid, {
+        ...(userRecord.customClaims ?? {}),
+        role,
+      });
+      await userRef.update({ role, updatedAt: Date.now() });
+      await writeAuditLog({
+        action: role === 'organizer' ? 'ASSIGN_ORGANIZER_ROLE' : 'REVOKE_ORGANIZER_ROLE',
+        actorId: adminCtx.uid,
+        actorRole: 'admin',
+        resourceType: 'user',
+        resourceId: targetUid,
+        metadata: { newRole: role },
+      });
+      return { uid: targetUid, role };
+    }
+
+    case 'suspendUser': {
+      const adminCtx = await requireRole(authHeader, ['admin']);
+      const parsed = z
+        .object({ targetUid: z.string().min(1), suspended: z.boolean() })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid suspend payload.');
+
+      const { targetUid, suspended } = parsed.data;
+      if (targetUid === adminCtx.uid) {
+        fail('failed-precondition', 'Administrators cannot suspend their own account.');
+      }
+      const userRef = adminDb.collection('users').doc(targetUid);
+      const userSnap = await userRef.get();
+      if (!userSnap.exists) fail('not-found', 'Target user not found.');
+
+      const status = suspended ? 'suspended' : 'active';
+      await adminAuth.updateUser(targetUid, { disabled: suspended });
+      await userRef.update({ status, updatedAt: Date.now() });
+      await writeAuditLog({
+        action: suspended ? 'SUSPEND_USER' : 'REACTIVATE_USER',
+        actorId: adminCtx.uid,
+        actorRole: 'admin',
+        resourceType: 'user',
+        resourceId: targetUid,
+        metadata: { status },
+      });
+      return { uid: targetUid, status };
+    }
+
+    case 'createEvent': {
+      const ctx = await requireRole(authHeader, ['organizer', 'admin']);
+      const parsed = eventPayloadSchema.safeParse(data);
+      if (!parsed.success) {
+        fail('invalid-argument', parsed.error.issues[0]?.message ?? 'Invalid event payload.');
+      }
+      const ev = parsed.data;
+      const eventRef = adminDb.collection('events').doc();
+      const now = Date.now();
+      const eventDoc = {
+        eventId: eventRef.id,
+        title: ev.title,
+        slug: `${toSlug(ev.title)}-${eventRef.id.slice(0, 6)}`,
+        description: ev.description,
+        category: ev.category,
+        coverImage: ev.coverImage,
+        gallery: ev.gallery,
+        organizerId: ctx.uid,
+        organizerName: ctx.displayName,
+        venue: ev.venue,
+        city: ev.city,
+        country: ev.country,
+        eventDate: ev.eventDate,
+        startTime: ev.startTime,
+        endTime: ev.endTime,
+        capacity: ev.capacity,
+        activeHeldSeats: 0,
+        confirmedSeats: 0,
+        availableSeats: ev.capacity,
+        status: ev.status,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await eventRef.set(eventDoc);
+      await writeAuditLog({
+        action: 'CREATE_EVENT',
+        actorId: ctx.uid,
+        actorRole: ctx.role,
+        resourceType: 'event',
+        resourceId: eventRef.id,
+        metadata: { title: ev.title, capacity: ev.capacity, status: ev.status },
+      });
+      return { event: eventDoc };
+    }
+
+    case 'updateEvent': {
+      const ctx = await requireRole(authHeader, ['organizer', 'admin']);
+      const parsed = eventPayloadSchema
+        .partial()
+        .extend({ eventId: z.string().min(1) })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid event update payload.');
+
+      const { eventId, ...updates } = parsed.data;
+      const updatedEvent = await runSerializableTransaction(async (tx) => {
+        const eventRef = adminDb.collection('events').doc(eventId);
+        const snap = await tx.get(eventRef);
+        if (!snap.exists) fail('not-found', 'Event not found.');
+
+        const current = snap.data()!;
+        if (ctx.role !== 'admin' && current.organizerId !== ctx.uid) {
+          fail('permission-denied', 'Organizers can only modify their own events.');
+        }
+
+        const activeHeldSeats = Number(current.activeHeldSeats ?? 0);
+        const confirmedSeats = Number(current.confirmedSeats ?? 0);
+        const newCapacity =
+          updates.capacity !== undefined ? Number(updates.capacity) : Number(current.capacity);
+
+        if (newCapacity < activeHeldSeats + confirmedSeats) {
+          fail(
+            'failed-precondition',
+            `Capacity cannot be reduced below committed inventory (${activeHeldSeats + confirmedSeats} seats).`
+          );
+        }
+
+        const newAvailableSeats = computeAvailableSeats(newCapacity, activeHeldSeats, confirmedSeats);
+        assertInventoryInvariant(newCapacity, activeHeldSeats, confirmedSeats);
+
+        const nextDoc = {
+          ...current,
+          ...updates,
+          capacity: newCapacity,
+          availableSeats: newAvailableSeats,
+          updatedAt: Date.now(),
+        };
+        tx.update(eventRef, {
+          ...updates,
+          capacity: newCapacity,
+          availableSeats: newAvailableSeats,
+          updatedAt: nextDoc.updatedAt,
+        });
+        return nextDoc;
+      });
+
+      await writeAuditLog({
+        action: 'UPDATE_EVENT',
+        actorId: ctx.uid,
+        actorRole: ctx.role,
+        resourceType: 'event',
+        resourceId: eventId,
+        metadata: { updatedFields: Object.keys(updates) },
+      });
+      return { event: updatedEvent };
+    }
+
+    case 'publishEvent':
+    case 'archiveEvent': {
+      const ctx = await requireRole(authHeader, ['organizer', 'admin']);
+      const eventId = typeof data.eventId === 'string' ? data.eventId : '';
+      if (!eventId) fail('invalid-argument', 'Valid eventId is required.');
+      const nextStatus =
+        fnName === 'archiveEvent'
+          ? 'archived'
+          : data.published === false
+            ? 'draft'
+            : 'published';
+
+      const updated = await runSerializableTransaction(async (tx) => {
+        const eventRef = adminDb.collection('events').doc(eventId);
+        const snap = await tx.get(eventRef);
+        if (!snap.exists) fail('not-found', 'Event not found.');
+        const current = snap.data()!;
+        if (ctx.role !== 'admin' && current.organizerId !== ctx.uid) {
+          fail('permission-denied', 'You can only manage your own events.');
+        }
+        const now = Date.now();
+        tx.update(eventRef, { status: nextStatus, updatedAt: now });
+        return { ...current, status: nextStatus, updatedAt: now };
+      });
+      await writeAuditLog({
+        action: `EVENT_STATUS_${nextStatus.toUpperCase()}`,
+        actorId: ctx.uid,
+        actorRole: ctx.role,
+        resourceType: 'event',
+        resourceId: eventId,
+        metadata: { status: nextStatus },
+      });
+      return { event: updated };
+    }
+
+    case 'listEvents': {
+      const category = typeof data.category === 'string' ? data.category : undefined;
+      let query = adminDb.collection('events').where('status', '==', 'published');
+      if (category && category !== 'All') {
+        query = query.where('category', '==', category);
+      }
+      const snap = await query.orderBy('eventDate', 'asc').limit(100).get();
+      return { events: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getEventDetails': {
+      const eventId = typeof data.eventId === 'string' ? data.eventId : '';
+      if (!eventId) fail('invalid-argument', 'eventId is required.');
+      await expireStaleHoldsBatch(eventId, 100);
+      const snap = await adminDb.collection('events').doc(eventId).get();
+      if (!snap.exists) fail('not-found', 'Event not found.');
+      const event = snap.data()!;
+      if (event.status !== 'published') {
+        const decoded = await resolveOptionalToken(authHeader);
+        if (decoded?.uid !== event.organizerId && decoded?.role !== 'admin') {
+          fail('permission-denied', 'This event is not published.');
+        }
+      }
+      return { event };
+    }
+
+    case 'getLiveAvailability': {
+      const eventId = typeof data.eventId === 'string' ? data.eventId : '';
+      if (!eventId) fail('invalid-argument', 'eventId is required.');
+      const expiry = await expireStaleHoldsBatch(eventId, 100);
+      const snap = await adminDb.collection('events').doc(eventId).get();
+      if (!snap.exists) fail('not-found', 'Event not found.');
+      const e = snap.data()!;
+      const capacity = Number(e.capacity);
+      const activeHeldSeats = Number(e.activeHeldSeats ?? 0);
+      const confirmedSeats = Number(e.confirmedSeats ?? 0);
+      return {
+        eventId,
+        capacity,
+        activeHeldSeats,
+        confirmedSeats,
+        availableSeats: computeAvailableSeats(capacity, activeHeldSeats, confirmedSeats),
+        expiredCleaned: expiry.expiredCount,
+        serverTime: Date.now(),
+      };
+    }
+
+    case 'createHold': {
+      const ctx = await requireAuth(authHeader);
+      const parsed = z
+        .object({ eventId: z.string().min(1), seatCount: z.number().int().min(1).max(500) })
+        .safeParse(data);
+      if (!parsed.success) {
+        fail('invalid-argument', parsed.error.issues[0]?.message ?? 'Invalid hold request.');
+      }
+      const hold = await createHoldTx({
+        userId: ctx.uid,
+        eventId: parsed.data.eventId,
+        seatCount: parsed.data.seatCount,
+      });
+      return { hold, serverTime: Date.now() };
+    }
+
+    case 'confirmHold': {
+      const ctx = await requireAuth(authHeader);
+      const parsed = z
+        .object({ holdId: z.string().min(1), idempotencyKey: z.string().trim().min(8).max(256) })
+        .safeParse(data);
+      if (!parsed.success) {
+        fail('invalid-argument', parsed.error.issues[0]?.message ?? 'Invalid confirmation request.');
+      }
+      return confirmHoldTx({
+        userId: ctx.uid,
+        holdId: parsed.data.holdId,
+        idempotencyKey: parsed.data.idempotencyKey,
+      });
+    }
+
+    case 'cancelHold': {
+      const ctx = await requireAuth(authHeader);
+      const holdId = typeof data.holdId === 'string' ? data.holdId : '';
+      return cancelHoldTx({ userId: ctx.uid, holdId });
+    }
+
+    case 'cancelBooking': {
+      const ctx = await requireAuth(authHeader);
+      const parsed = z
+        .object({ bookingId: z.string().min(1), reason: z.string().trim().max(300).optional() })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid cancel booking request.');
+      return cancelBookingTx({
+        actorId: ctx.uid,
+        actorRole: ctx.role,
+        bookingId: parsed.data.bookingId,
+        reason: parsed.data.reason,
+      });
+    }
+
+    case 'getMyBookings': {
+      const ctx = await requireAuth(authHeader);
+      const snap = await adminDb
+        .collection('bookings')
+        .where('userId', '==', ctx.uid)
+        .orderBy('createdAt', 'desc')
+        .limit(100)
+        .get();
+      return { bookings: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getMyHolds': {
+      const ctx = await requireAuth(authHeader);
+      const snap = await adminDb
+        .collection('holds')
+        .where('userId', '==', ctx.uid)
+        .orderBy('createdAt', 'desc')
+        .limit(100)
+        .get();
+      const staleEventIds = new Set<string>();
+      const now = Date.now();
+      for (const doc of snap.docs) {
+        const h = doc.data();
+        if (h.status === 'active' && Number(h.expiresAt) <= now) {
+          staleEventIds.add(String(h.eventId));
+        }
+      }
+      if (staleEventIds.size > 0) {
+        await Promise.all(Array.from(staleEventIds).map((id) => expireStaleHoldsBatch(id, 50)));
+        const refreshed = await adminDb
+          .collection('holds')
+          .where('userId', '==', ctx.uid)
+          .orderBy('createdAt', 'desc')
+          .limit(100)
+          .get();
+        return { holds: refreshed.docs.map((d) => d.data()), serverTime: Date.now() };
+      }
+      return { holds: snap.docs.map((d) => d.data()), serverTime: Date.now() };
+    }
+
+    case 'expireStaleHolds': {
+      const ctx = await requireRole(authHeader, ['admin', 'organizer', 'user']);
+      const eventId = typeof data.eventId === 'string' ? data.eventId : undefined;
+      if (ctx.role !== 'admin' && !eventId) {
+        fail('permission-denied', 'eventId is required for non-admin expiry cleanup.');
+      }
+      const result = await expireStaleHoldsBatch(eventId, 200);
+      return { ...result, serverTime: Date.now() };
+    }
+
+    case 'reconcileEventInventory': {
+      const ctx = await requireRole(authHeader, ['admin']);
+      const eventId = typeof data.eventId === 'string' ? data.eventId : '';
+      const applyFix = Boolean(data.applyFix);
+      if (!eventId) fail('invalid-argument', 'eventId is required.');
+      const report = await reconcileEventInventoryTx({
+        eventId,
+        actorId: ctx.uid,
+        actorRole: ctx.role,
+        applyFix,
+      });
+      return { report };
+    }
+
+    case 'getAdminDashboard': {
+      await requireRole(authHeader, ['admin']);
+      await expireStaleHoldsBatch(undefined, 150);
+      const [usersSnap, eventsSnap, bookingsSnap, holdsSnap, auditSnap] = await Promise.all([
+        adminDb.collection('users').get(),
+        adminDb.collection('events').get(),
+        adminDb.collection('bookings').orderBy('createdAt', 'desc').limit(200).get(),
+        adminDb.collection('holds').orderBy('createdAt', 'desc').limit(200).get(),
+        adminDb.collection('auditLogs').orderBy('timestamp', 'desc').limit(40).get(),
+      ]);
+
+      const users = usersSnap.docs.map((d) => d.data());
+      const events = eventsSnap.docs.map((d) => d.data());
+      const bookings = bookingsSnap.docs.map((d) => d.data());
+      const holds = holdsSnap.docs.map((d) => d.data());
+      const recentAuditLogs = auditSnap.docs.map((d) => d.data());
+
+      let totalCapacity = 0;
+      let activeHeldSeats = 0;
+      let confirmedSeats = 0;
+      let availableSeats = 0;
+      let publishedEvents = 0;
+
+      const categoryMap = new Map<string, { category: string; count: number; seatsBooked: number }>();
+      const inventoryExceptions: Array<Record<string, unknown>> = [];
+
+      for (const ev of events) {
+        const cap = Number(ev.capacity ?? 0);
+        const held = Number(ev.activeHeldSeats ?? 0);
+        const conf = Number(ev.confirmedSeats ?? 0);
+        const avail = Number(ev.availableSeats ?? 0);
+        const calculated = computeAvailableSeats(cap, held, conf);
+
+        totalCapacity += cap;
+        activeHeldSeats += held;
+        confirmedSeats += conf;
+        availableSeats += avail;
+        if (ev.status === 'published') publishedEvents += 1;
+
+        const cat = String(ev.category ?? 'Other');
+        const prev = categoryMap.get(cat) ?? { category: cat, count: 0, seatsBooked: 0 };
+        prev.count += 1;
+        prev.seatsBooked += conf;
+        categoryMap.set(cat, prev);
+
+        if (avail !== calculated) {
+          inventoryExceptions.push({
+            eventId: ev.eventId,
+            title: ev.title,
+            status: ev.status,
+            capacity: cap,
+            activeHeldSeats: held,
+            confirmedSeats: conf,
+            storedAvailableSeats: avail,
+            calculatedAvailableSeats: calculated,
+            reconciled: false,
+            discrepancy: avail - calculated,
+          });
+        }
+      }
+
+      return {
+        metrics: {
+          totalUsers: users.length,
+          activeOrganizers: users.filter((u) => u.role === 'organizer' && u.status === 'active')
+            .length,
+          totalEvents: events.length,
+          publishedEvents,
+          totalCapacity,
+          activeHeldSeats,
+          confirmedSeats,
+          availableSeats,
+          expiredHoldsCount: holds.filter((h) => h.status === 'expired').length,
+          cancelledBookingsCount: bookings.filter((b) => b.status === 'cancelled').length,
+          totalBookingsCount: bookings.length,
+        },
+        categoryDistribution: Array.from(categoryMap.values()),
+        recentBookings: bookings.slice(0, 15),
+        recentEvents: [...events]
+          .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+          .slice(0, 15),
+        recentUsers: [...users]
+          .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+          .slice(0, 15),
+        recentAuditLogs,
+        inventoryExceptions,
+      };
+    }
+
+    case 'getOrganizerDashboard': {
+      const ctx = await requireRole(authHeader, ['organizer', 'admin']);
+      const eventsSnap = await adminDb
+        .collection('events')
+        .where('organizerId', '==', ctx.uid)
+        .orderBy('createdAt', 'desc')
+        .get();
+      const events = eventsSnap.docs.map((d) => d.data());
+      const eventIds = events.map((e) => String(e.eventId));
+
+      let bookings: Array<Record<string, unknown>> = [];
+      let activeHolds: Array<Record<string, unknown>> = [];
+
+      for (let i = 0; i < eventIds.length; i += 30) {
+        const chunk = eventIds.slice(i, i + 30);
+        const [bSnap, hSnap] = await Promise.all([
+          adminDb.collection('bookings').where('eventId', 'in', chunk).get(),
+          adminDb
+            .collection('holds')
+            .where('eventId', 'in', chunk)
+            .where('status', '==', 'active')
+            .get(),
+        ]);
+        bookings = bookings.concat(bSnap.docs.map((d) => d.data()));
+        activeHolds = activeHolds.concat(hSnap.docs.map((d) => d.data()));
+      }
+
+      bookings.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+      activeHolds.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+
+      return {
+        metrics: {
+          totalEvents: events.length,
+          publishedEvents: events.filter((e) => e.status === 'published').length,
+          totalCapacity: events.reduce((s, e) => s + Number(e.capacity ?? 0), 0),
+          activeHeldSeats: events.reduce((s, e) => s + Number(e.activeHeldSeats ?? 0), 0),
+          confirmedSeats: events.reduce((s, e) => s + Number(e.confirmedSeats ?? 0), 0),
+          availableSeats: events.reduce((s, e) => s + Number(e.availableSeats ?? 0), 0),
+        },
+        events,
+        recentBookings: bookings.slice(0, 50),
+        activeHolds: activeHolds.slice(0, 50),
+      };
+    }
+
+    case 'getAdminUsers': {
+      await requireRole(authHeader, ['admin']);
+      const snap = await adminDb.collection('users').orderBy('createdAt', 'desc').limit(200).get();
+      return { users: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getAdminEvents': {
+      await requireRole(authHeader, ['admin']);
+      const snap = await adminDb.collection('events').orderBy('createdAt', 'desc').limit(200).get();
+      return { events: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getAdminBookings': {
+      await requireRole(authHeader, ['admin']);
+      const snap = await adminDb.collection('bookings').orderBy('createdAt', 'desc').limit(200).get();
+      return { bookings: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getAuditLogs': {
+      await requireRole(authHeader, ['admin']);
+      const snap = await adminDb
+        .collection('auditLogs')
+        .orderBy('timestamp', 'desc')
+        .limit(200)
+        .get();
+      return { logs: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getSystemSettings': {
+      await requireRole(authHeader, ['admin']);
+      const snap = await adminDb.collection('systemSettings').get();
+      return { settings: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'updateSystemSetting': {
+      const adminCtx = await requireRole(authHeader, ['admin']);
+      const parsed = z
+        .object({
+          key: z.string().trim().min(2).max(64),
+          value: z.union([z.string(), z.number(), z.boolean()]),
+        })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid setting payload.');
+
+      const now = Date.now();
+      await adminDb.collection('systemSettings').doc(parsed.data.key).set({
+        key: parsed.data.key,
+        value: parsed.data.value,
+        updatedAt: now,
+      });
+      await writeAuditLog({
+        action: 'UPDATE_SYSTEM_SETTING',
+        actorId: adminCtx.uid,
+        actorRole: 'admin',
+        resourceType: 'systemSettings',
+        resourceId: parsed.data.key,
+        metadata: { value: parsed.data.value },
+      });
+      return { key: parsed.data.key, value: parsed.data.value, updatedAt: now };
+    }
+
+    case 'createNotification': {
+      await requireRole(authHeader, ['admin']);
+      const parsed = z
+        .object({
+          userId: z.string().min(1),
+          title: z.string().trim().min(2).max(120),
+          message: z.string().trim().min(2).max(500),
+          type: z.enum(['info', 'success', 'warning', 'error']).default('info'),
+        })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid notification payload.');
+      await createUserNotification(parsed.data);
+      return { ok: true };
+    }
+
+    case 'markNotificationRead': {
+      const ctx = await requireAuth(authHeader);
+      const notificationId = typeof data.notificationId === 'string' ? data.notificationId : '';
+      if (!notificationId) fail('invalid-argument', 'notificationId is required.');
+      const ref = adminDb.collection('notifications').doc(notificationId);
+      const snap = await ref.get();
+      if (!snap.exists) fail('not-found', 'Notification not found.');
+      if (snap.data()?.userId !== ctx.uid) {
+        fail('permission-denied', 'You can only update your own notifications.');
+      }
+      await ref.update({ read: true });
+      return { notificationId, read: true };
+    }
+
+    default:
+      fail('not-found', `Unknown RPC method: ${fnName}`);
+  }
+}
+
