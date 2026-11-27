@@ -42,9 +42,12 @@ export const Navbar: React.FC = () => {
           <NavLink to="/events" className={navLinkClass}>
             Events
           </NavLink>
-          <a href="/#how-it-works" className="text-sm font-medium text-moss/80 hover:text-moss transition-colors">
+          <Link
+            to="/#how-it-works"
+            className="text-sm font-medium text-moss/80 hover:text-moss transition-colors"
+          >
             How It Works
-          </a>
+          </Link>
           <NavLink to="/about" className={navLinkClass}>
             About
           </NavLink>
@@ -106,13 +109,13 @@ export const Navbar: React.FC = () => {
             <Link to="/events" onClick={() => setMobileOpen(false)} className="py-1.5 text-sm font-medium text-moss">
               Events
             </Link>
-            <a
-              href="/#how-it-works"
+            <Link
+              to="/#how-it-works"
               onClick={() => setMobileOpen(false)}
               className="py-1.5 text-sm font-medium text-moss"
             >
               How It Works
-            </a>
+            </Link>
             <Link to="/about" onClick={() => setMobileOpen(false)} className="py-1.5 text-sm font-medium text-moss">
               About
             </Link>

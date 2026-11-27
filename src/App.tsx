@@ -27,6 +27,9 @@ const TermsPage = lazy(() =>
 const AccessDeniedPage = lazy(() =>
   import('@/pages/public/StaticPages').then((m) => ({ default: m.AccessDeniedPage }))
 );
+const NotFoundPage = lazy(() =>
+  import('@/pages/public/StaticPages').then((m) => ({ default: m.NotFoundPage }))
+);
 
 const LoginPage = lazy(() =>
   import('@/pages/auth/AuthPages').then((m) => ({ default: m.LoginPage }))
@@ -104,7 +107,7 @@ const PageFallback = () => (
 export const App: React.FC = () => {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Suspense fallback={<PageFallback />}>
           <Routes>
             {/* Public pages with Navbar + Footer */}
@@ -277,6 +280,7 @@ export const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
+            <Route path="*" element={<AppLayout><NotFoundPage /></AppLayout>} />
           </Routes>
         </Suspense>
       </BrowserRouter>

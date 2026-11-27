@@ -13,7 +13,7 @@
     "test:watch": "vitest",
     "test:unit": "vitest run tests/unit",
     "test:emulators": "firebase emulators:exec --project seatura-demo --only auth,firestore,functions \"vitest run tests/concurrency tests/integration tests/security\"",
-    "emulators:start": "firebase emulators:start --project seatura-demo"
+    "emulators:start": "firebase emulators:start --project seatura-event-booking --only auth,firestore,functions"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",

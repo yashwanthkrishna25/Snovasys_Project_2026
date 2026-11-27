@@ -24,7 +24,7 @@ export const EventsPage: React.FC = () => {
 
   useEffect(() => {
     const paramCat = searchParams.get('category');
-    if (paramCat) setCategory(paramCat);
+    setCategory(paramCat || 'All');
   }, [searchParams]);
 
   useEffect(() => {

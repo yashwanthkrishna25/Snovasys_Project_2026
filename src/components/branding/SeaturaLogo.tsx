@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { cn } from '@/utils/cn';
 
 export interface SeaturaLogoProps {
@@ -18,6 +18,8 @@ export const SeaturaLogo: React.FC<SeaturaLogoProps> = ({
   className,
   showTagline = false,
 }) => {
+  const rawId = useId();
+  const gradId = `seaturaSeatGrad-${rawId.replace(/:/g, '')}`;
   const wordmarkColor = theme === 'dark' ? '#F4F1EC' : '#222A22';
   const taglineColor = theme === 'dark' ? '#BFB7AA' : '#77746E';
   const ticketFill = theme === 'dark' ? '#171D19' : '#222A22';
@@ -33,7 +35,7 @@ export const SeaturaLogo: React.FC<SeaturaLogoProps> = ({
       )}
     >
       <defs>
-        <linearGradient id="seaturaSeatGrad" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#FF889F" />
           <stop offset="100%" stopColor="#FF5C7A" />
         </linearGradient>
@@ -46,9 +48,9 @@ export const SeaturaLogo: React.FC<SeaturaLogoProps> = ({
           strokeWidth="1.5"
         />
         {/* Three vertical auditorium seat silhouettes */}
-        <rect x="19" y="21.5" width="7.5" height="12" rx="3.2" fill="url(#seaturaSeatGrad)" />
-        <rect x="29.5" y="18" width="8" height="15.5" rx="3.5" fill="url(#seaturaSeatGrad)" />
-        <rect x="40.5" y="21.5" width="7.5" height="12" rx="3.2" fill="url(#seaturaSeatGrad)" />
+        <rect x="19" y="21.5" width="7.5" height="12" rx="3.2" fill={`url(#${gradId})`} />
+        <rect x="29.5" y="18" width="8" height="15.5" rx="3.5" fill={`url(#${gradId})`} />
+        <rect x="40.5" y="21.5" width="7.5" height="12" rx="3.2" fill={`url(#${gradId})`} />
         {/* Seat cushions */}
         <rect x="18.2" y="34" width="9" height="4" rx="2" fill="#FF9AB0" />
         <rect x="29" y="34" width="9" height="4" rx="2" fill="#FF9AB0" />

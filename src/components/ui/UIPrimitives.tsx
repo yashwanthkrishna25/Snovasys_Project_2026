@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SeaturaIcon, type SeaturaIconName } from '@/components/icons/SeaturaIcon';
 import { cn } from '@/utils/cn';
 
@@ -85,19 +85,42 @@ export const CountdownTimer: React.FC<{
   onExpired?: () => void;
 }> = ({ expiresAt, onExpired }) => {
   const [remainingMs, setRemainingMs] = useState(() => Math.max(0, expiresAt - Date.now()));
+  const onExpiredRef = useRef(onExpired);
+  const firedForExpiryRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const update = () => {
+    onExpiredRef.current = onExpired;
+  }, [onExpired]);
+
+  useEffect(() => {
+    let timer: number | undefined;
+
+    const tick = () => {
       const next = Math.max(0, expiresAt - Date.now());
       setRemainingMs(next);
       if (next === 0) {
-        onExpired?.();
+        if (timer !== undefined) {
+          window.clearInterval(timer);
+          timer = undefined;
+        }
+        if (firedForExpiryRef.current !== expiresAt) {
+          firedForExpiryRef.current = expiresAt;
+          onExpiredRef.current?.();
+        }
       }
     };
-    update();
-    const timer = window.setInterval(update, 1000);
-    return () => window.clearInterval(timer);
-  }, [expiresAt, onExpired]);
+
+    tick();
+    if (expiresAt > Date.now()) {
+      timer = window.setInterval(tick, 1000);
+    }
+
+    return () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+      }
+    };
+  }, [expiresAt]);
 
   if (remainingMs <= 0) {
     return (

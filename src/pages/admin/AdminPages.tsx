@@ -218,11 +218,18 @@ export const AdminUsersPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await assignOrganizerRoleApi(
-                              u.uid,
-                              u.role === 'organizer' ? 'user' : 'organizer'
-                            );
-                            load();
+                            try {
+                              setError(null);
+                              await assignOrganizerRoleApi(
+                                u.uid,
+                                u.role === 'organizer' ? 'user' : 'organizer'
+                              );
+                              await load();
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to update user role.'
+                              );
+                            }
                           }}
                           className="font-medium text-coral hover:underline"
                         >
@@ -231,8 +238,17 @@ export const AdminUsersPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await suspendUserApi(u.uid, u.status !== 'suspended');
-                            load();
+                            try {
+                              setError(null);
+                              await suspendUserApi(u.uid, u.status !== 'suspended');
+                              await load();
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to update user status.'
+                              );
+                            }
                           }}
                           className="font-medium text-stone-600 hover:text-status-error"
                         >
@@ -254,11 +270,18 @@ export const AdminUsersPage: React.FC = () => {
 export const AdminEventsPage: React.FC = () => {
   const [events, setEvents] = useState<SeaturaEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setEvents(await getAdminEventsApi());
-    setLoading(false);
+    try {
+      setLoading(true);
+      setEvents(await getAdminEventsApi());
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load events.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -267,6 +290,7 @@ export const AdminEventsPage: React.FC = () => {
 
   return (
     <DashboardShell title="All Platform Events" darkSidebar items={ADMIN_NAV}>
+      {error && <ErrorBanner message={error} onRetry={load} />}
       {loading ? (
         <SeaturaLoader />
       ) : (
@@ -331,11 +355,18 @@ export const AdminEventsPage: React.FC = () => {
 export const AdminBookingsPage: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setBookings(await getAdminBookingsApi());
-    setLoading(false);
+    try {
+      setLoading(true);
+      setBookings(await getAdminBookingsApi());
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load bookings.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -344,6 +375,7 @@ export const AdminBookingsPage: React.FC = () => {
 
   return (
     <DashboardShell title="All Platform Bookings" darkSidebar items={ADMIN_NAV}>
+      {error && <ErrorBanner message={error} onRetry={load} />}
       {loading ? (
         <SeaturaLoader />
       ) : (
@@ -374,8 +406,15 @@ export const AdminBookingsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          await cancelBookingApi(b.bookingId, 'Admin override cancellation');
-                          load();
+                          try {
+                            setError(null);
+                            await cancelBookingApi(b.bookingId, 'Admin override cancellation');
+                            await load();
+                          } catch (err: unknown) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to cancel booking.'
+                            );
+                          }
                         }}
                         className="font-medium text-status-error hover:underline"
                       >
@@ -396,15 +435,22 @@ export const AdminBookingsPage: React.FC = () => {
 export const AdminInventoryPage: React.FC = () => {
   const [rows, setRows] = useState<InventoryReconciliationRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    const events = await getAdminEventsApi();
-    const reports = await Promise.all(
-      events.map((ev) => reconcileEventInventoryApi(ev.eventId, false))
-    );
-    setRows(reports);
-    setLoading(false);
+    try {
+      setLoading(true);
+      const events = await getAdminEventsApi();
+      const reports = await Promise.all(
+        events.map((ev) => reconcileEventInventoryApi(ev.eventId, false))
+      );
+      setRows(reports);
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to audit event inventory.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -418,6 +464,7 @@ export const AdminInventoryPage: React.FC = () => {
       darkSidebar
       items={ADMIN_NAV}
     >
+      {error && <ErrorBanner message={error} onRetry={load} />}
       {loading ? (
         <SeaturaLoader label="Auditing event inventory ledgers…" />
       ) : (
@@ -452,8 +499,15 @@ export const AdminInventoryPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          await reconcileEventInventoryApi(r.eventId, true);
-                          load();
+                          try {
+                            setError(null);
+                            await reconcileEventInventoryApi(r.eventId, true);
+                            await load();
+                          } catch (err: unknown) {
+                            setError(
+                              err instanceof Error ? err.message : 'Reconciliation repair failed.'
+                            );
+                          }
                         }}
                         className="btn-coral py-1.5 px-3 text-[11px]"
                       >
@@ -476,15 +530,20 @@ export const AdminInventoryPage: React.FC = () => {
 export const AdminAuditLogsPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     getAuditLogsApi()
       .then(setLogs)
+      .catch((err: unknown) =>
+        setError(err instanceof Error ? err.message : 'Unable to load audit logs.')
+      )
       .finally(() => setLoading(false));
   }, []);
 
   return (
     <DashboardShell title="System Audit Logs" darkSidebar items={ADMIN_NAV}>
+      {error && <ErrorBanner message={error} />}
       {loading ? (
         <SeaturaLoader />
       ) : (

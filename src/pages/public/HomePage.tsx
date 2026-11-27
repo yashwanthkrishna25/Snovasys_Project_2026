@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowRight, ShieldCheck, Lock, RefreshCw, Layers } from 'lucide-react';
 import { EventCard } from '@/components/events/EventCard';
@@ -40,8 +40,15 @@ const HOW_IT_WORKS = [
 
 export const HomePage: React.FC = () => {
   const { role } = useAuth();
+  const location = useLocation();
   const [events, setEvents] = useState<SeaturaEvent[]>([]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (location.hash === '#how-it-works') {
+      document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [location.hash]);
 
   useEffect(() => {
     const unsub = subscribePublishedEvents(

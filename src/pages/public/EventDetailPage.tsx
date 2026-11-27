@@ -207,7 +207,7 @@ export const EventDetailPage: React.FC = () => {
               </div>
             </div>
 
-            <form onSubmit={handleHoldSubmit} className="mt-6 space-y-5">
+            <form onSubmit={handleHoldSubmit} noValidate className="mt-6 space-y-5">
               <div>
                 <label
                   htmlFor="seat-quantity"

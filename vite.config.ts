@@ -11,6 +11,7 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      maxParallelFileOps: 2,
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom'],

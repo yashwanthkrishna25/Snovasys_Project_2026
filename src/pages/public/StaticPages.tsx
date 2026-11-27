@@ -136,3 +136,21 @@ export const AccessDeniedPage: React.FC = () => (
   </div>
 );
 
+export const NotFoundPage: React.FC = () => (
+  <div className="mx-auto flex max-w-lg flex-col items-center px-4 py-20 text-center">
+    <span className="text-xs font-semibold uppercase tracking-[0.22em] text-coral">404</span>
+    <h1 className="mt-3 font-serif text-3xl font-semibold text-moss">Page Not Found</h1>
+    <p className="mt-2 text-sm text-stone-600">
+      The page you are looking for does not exist or may have moved.
+    </p>
+    <div className="mt-6 flex gap-3">
+      <Link to="/" className="btn-secondary">
+        Return Home
+      </Link>
+      <Link to="/events" className="btn-coral">
+        Explore Events
+      </Link>
+    </div>
+  </div>
+);
+

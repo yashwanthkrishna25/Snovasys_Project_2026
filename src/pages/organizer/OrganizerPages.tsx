@@ -447,12 +447,23 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
 export const OrganizerBookingsPage: React.FC = () => {
   const [data, setData] = useState<OrganizerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setData(await getOrganizerDashboardApi());
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to fetch bookings.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    getOrganizerDashboardApi()
-      .then(setData)
-      .finally(() => setLoading(false));
-  }, []);
+    load();
+  }, [load]);
 
   return (
     <DashboardShell
@@ -462,8 +473,8 @@ export const OrganizerBookingsPage: React.FC = () => {
     >
       {loading ? (
         <SeaturaLoader />
-      ) : !data ? (
-        <ErrorBanner message="Unable to fetch bookings." />
+      ) : error || !data ? (
+        <ErrorBanner message={error || 'Unable to fetch bookings.'} onRetry={load} />
       ) : (
         <div className="space-y-8">
           <div className="card-editorial overflow-x-auto">
