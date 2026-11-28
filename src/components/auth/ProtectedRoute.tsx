@@ -26,6 +26,13 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   }
 
   if (allowedRoles && !allowedRoles.includes(role)) {
+    // Route admins or organizers cleanly to their own home workspace instead of Access Denied when visiting another role URL
+    if (role === 'admin' && location.pathname.startsWith('/organizer')) {
+      return <Navigate to="/admin/dashboard" replace />;
+    }
+    if (role === 'organizer' && location.pathname.startsWith('/admin')) {
+      return <Navigate to="/organizer/dashboard" replace />;
+    }
     return <Navigate to="/access-denied" replace />;
   }
 

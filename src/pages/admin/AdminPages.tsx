@@ -5,6 +5,7 @@ import { Activity, CheckCircle2, Download, Lock, Megaphone, QrCode, RefreshCw } 
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
+import { RoleDashboard3DWidget } from '@/components/three/RoleDashboard3DWidget';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import { EventFormPage } from '@/pages/organizer/OrganizerPages';
 import {
@@ -160,6 +161,22 @@ export const AdminDashboardPage: React.FC = () => {
               </motion.div>
             ))}
           </div>
+
+          {/* 3D Platform Telemetry Widget */}
+          <RoleDashboard3DWidget
+            role="admin"
+            title="3D Platform Command Telemetry"
+            subtitle="Real-time 3D visualization across users, organizers, published events, confirmed seats, and active holds."
+            highlightLabel="Platform Volume"
+            highlightMetric={formatSeatPrice(data.metrics.totalRevenue, 'INR')}
+            bars={[
+              { label: 'Users', value: data.metrics.totalUsers, maxValue: Math.max(10, data.metrics.totalUsers), color: '#38BDF8' },
+              { label: 'Organizers', value: data.metrics.activeOrganizers, maxValue: Math.max(5, data.metrics.activeOrganizers), color: '#A78BFA' },
+              { label: 'Published', value: data.metrics.publishedEvents, maxValue: Math.max(8, data.metrics.totalEvents), color: '#10B981' },
+              { label: 'Held Seats', value: data.metrics.activeHeldSeats, maxValue: Math.max(20, data.metrics.totalCapacity), color: '#F59E0B' },
+              { label: 'Confirmed', value: data.metrics.confirmedSeats, maxValue: Math.max(20, data.metrics.totalCapacity), color: '#FF5C7A' },
+            ]}
+          />
 
           {data.inventoryExceptions.length > 0 && (
             <ErrorBanner
@@ -338,7 +355,32 @@ export const AdminUsersPage: React.FC = () => {
                   <td className="px-4 py-3">{u.email}</td>
                   <td className="px-4 py-3 capitalize">{u.role}</td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={u.status} />
+                    {u.role === 'admin' ? (
+                      <StatusBadge status={u.status} />
+                    ) : (
+                      <button
+                        type="button"
+                        title="Click to toggle Active / Suspended"
+                        onClick={async () => {
+                          try {
+                            setError(null);
+                            await suspendUserApi(u.uid, u.status !== 'suspended');
+                            await load();
+                          } catch (err: unknown) {
+                            setError(
+                              err instanceof Error ? err.message : 'Unable to toggle user status.'
+                            );
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold capitalize transition-all hover:scale-105 ${
+                          u.status === 'suspended'
+                            ? 'border-status-error/40 bg-status-error/15 text-status-error hover:bg-status-success/15 hover:text-status-success'
+                            : 'border-status-success/40 bg-status-success/15 text-status-success hover:bg-status-error/15 hover:text-status-error'
+                        }`}
+                      >
+                        {u.status}
+                      </button>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {u.role !== 'admin' && (
@@ -458,9 +500,51 @@ export const AdminEventsPage: React.FC = () => {
                     <td className="px-4 py-3">{ev.capacity}</td>
                     <td className="px-4 py-3">{ev.availableSeats}</td>
                     <td className="px-4 py-3">
-                      <StatusBadge
-                        status={autoClosed && ev.status === 'published' ? 'closed' : ev.status}
-                      />
+                      {ev.status === 'archived' ? (
+                        <StatusBadge status="archived" />
+                      ) : (
+                        <button
+                          type="button"
+                          title="Click to toggle Published / Closed"
+                          onClick={async () => {
+                            try {
+                              setError(null);
+                              const isCurrentlyClosed = autoClosed || ev.status === 'closed';
+                              const nextState = isCurrentlyClosed ? 'published' : 'closed';
+                              await publishEventApi(
+                                ev.eventId,
+                                nextState === 'published',
+                                nextState
+                              );
+                              await load();
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Unable to toggle event status.'
+                              );
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold capitalize transition-all hover:scale-105 ${
+                            autoClosed || ev.status === 'closed'
+                              ? 'border-status-error/40 bg-status-error/15 text-status-error hover:bg-status-error hover:text-white'
+                              : ev.status === 'published'
+                                ? 'border-status-success/40 bg-status-success/15 text-status-success hover:bg-status-error/15 hover:text-status-error hover:border-status-error/40'
+                                : 'border-stone-400/40 bg-stone-500/15 text-stone-300 hover:bg-status-success/15 hover:text-status-success'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              autoClosed || ev.status === 'closed'
+                                ? 'bg-status-error'
+                                : ev.status === 'published'
+                                  ? 'bg-status-success'
+                                  : 'bg-stone-400'
+                            }`}
+                          />
+                          {autoClosed && ev.status === 'published' ? 'closed' : ev.status}
+                        </button>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap gap-3">

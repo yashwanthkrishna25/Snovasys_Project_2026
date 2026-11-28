@@ -149,6 +149,24 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Removed the `hardwareConcurrency` WebGL block in `EventArenaScene.tsx`, gave Admin dedicated `/admin/events/create`, `/admin/events/:eventId/edit`, and `/admin/live` routes in `App.tsx`, and replaced class-name CSS overrides in `src/styles/index.css` with attribute selectors (`[class~='...']`).
 - **How the correction was tested:**
   - Verified builds (`functions`, `api`, frontend), `npm run test:unit`, and `npm run test:emulators` including 3D seat conflict locks and auto-closing deadline assertions.
+- **Commit reference:** `cb1aa6d` (`feat: interactive 3D seat selection/locking, auto-close deadlines, black-to-pink favor persistence, and distinct responsive role dashboards`)
+
+---
+
+## Entry 9 — 2D/3D Dual Seat Map With Sightlines, 3D Role Telemetry Dashboards & 1-Click Status Toggles
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Add both 2D Seat Map and 3D Auditorium View selection across every event (with zoom, Best Seats auto-pick, and seat view metrics), add animated 3D telemetry widgets inside all three role dashboards, make Published/Closed status pills 1-click toggles with color feedback, persist one-time login directly to the Home page, and enrich multi-role demo data.
+- **What the AI generated:**
+  - Upgraded `InteractiveSeatMap2D` + `AuditoriumModel` in `EventArenaScene.tsx`, `RoleDashboard3DWidget.tsx` integrated across Attendee, Organizer, and Admin dashboards, 1-click color-changing status pills in `OrganizerEventsPage` & `AdminEventsPage` & `AdminUsersPage`, explicit `browserLocalPersistence` + direct Home navigation for returning sessions, and 10 multi-city events across 5 accounts in `scripts/seedEmulatorData.mjs`.
+- **What was wrong or incomplete:**
+  - Admins opening an older `/organizer/*` tab after RBAC separation hit an abrupt Access Denied page instead of being seamlessly routed to `/admin/dashboard`.
+- **What was changed manually:**
+  - Updated `ProtectedRoute.tsx` so signed-in admins or organizers navigating across workspace prefixes redirect directly to their authoritative workspace dashboard, and seeded `10` events with named `confirmedSeatIds` (`A1, A2, B6, B7`, etc.).
+- **How the correction was tested:**
+  - Built `functions/`, type-checked `api/`, built frontend (`tsc -b && vite build`), ran `npm run test:unit`, ran `npm run test:emulators`, and verified the running seeded live preview at `http://localhost:5173`.
 - **Commit reference:** Pending commit on `master`.
+
 
 

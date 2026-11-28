@@ -4,11 +4,12 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { motion } from 'framer-motion';
-import { Building2, CreditCard, QrCode, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { Building2, CreditCard, QrCode, ShieldCheck, Upload } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { EventCard, formatSeatPrice } from '@/components/events/EventCard';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
+import { RoleDashboard3DWidget } from '@/components/three/RoleDashboard3DWidget';
 import { QrCodeBox } from '@/components/ui/QrCodeBox';
 import {
   CountdownTimer,
@@ -87,7 +88,6 @@ export const UserDashboardPage: React.FC = () => {
 
   const activeHolds = holds.filter((h) => h.status === 'active' && h.expiresAt > Date.now());
   const confirmedBookings = bookings.filter((b) => b.status === 'confirmed');
-  const cancelledBookings = bookings.filter((b) => b.status === 'cancelled');
   const totalSpent = confirmedBookings.reduce((sum, b) => sum + Number(b.totalAmount ?? 0), 0);
   const totalSeatsOwned = confirmedBookings.reduce((sum, b) => sum + Number(b.seatCount ?? 0), 0);
   const preferredCity = profile?.preferences?.defaultCity?.trim().toLowerCase();
@@ -140,100 +140,84 @@ export const UserDashboardPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Live Visual Activity Summary */}
+      {/* Live 3D Visual + Reservation Activity Summary */}
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
-        <div className="card-editorial p-5 sm:p-6 lg:col-span-7">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
-              Your Live Reservation Mix
-            </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-coral/15 px-2.5 py-0.5 text-[10px] font-semibold text-coral">
-              <Sparkles size={11} /> Real-Time
-            </span>
-          </div>
-          <div className="mt-4 space-y-3 text-xs">
-            <div>
-              <div className="flex justify-between font-medium">
-                <span>Confirmed Seats Owned</span>
-                <span className="tabular-nums text-status-success font-semibold">
-                  {totalSeatsOwned} seat(s)
-                </span>
-              </div>
-              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
-                <div
-                  className="h-full rounded-full bg-status-success transition-all duration-700"
-                  style={{
-                    width: `${Math.min(100, Math.max(confirmedBookings.length > 0 ? 20 : 4, confirmedBookings.length * 25))}%`,
-                  }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between font-medium">
-                <span>Active Pending Holds</span>
-                <span className="tabular-nums text-coral font-semibold">{activeHolds.length}</span>
-              </div>
-              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
-                <div
-                  className="h-full rounded-full bg-coral transition-all duration-700"
-                  style={{ width: `${Math.min(100, activeHolds.length * 35)}%` }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between font-medium">
-                <span>Cancelled &amp; Refunded Bookings</span>
-                <span className="tabular-nums text-stone-500 font-semibold">
-                  {cancelledBookings.length}
-                </span>
-              </div>
-            </div>
-          </div>
-          <div className="mt-5 flex flex-wrap gap-2.5">
-            <Link to="/events" className="btn-coral py-2 px-4 text-xs">
-              Pick 3D Auditorium Seats
-            </Link>
-            <Link to="/my-bookings" className="btn-secondary py-2 px-4 text-xs">
-              View E-Tickets ({confirmedBookings.length})
-            </Link>
-          </div>
+        <div className="lg:col-span-7">
+          <RoleDashboard3DWidget
+            role="attendee"
+            title="Live 3D Attendee Pass & Activity"
+            subtitle="Interactive 3D view of your active holds, confirmed tickets, seats owned, and saved favorites."
+            highlightLabel="Seats Owned"
+            highlightMetric={`${totalSeatsOwned} Seat(s)`}
+            bars={[
+              { label: 'Active Holds', value: activeHolds.length, maxValue: 5, color: '#F59E0B' },
+              {
+                label: 'Confirmed',
+                value: confirmedBookings.length,
+                maxValue: Math.max(4, confirmedBookings.length),
+                color: '#10B981',
+              },
+              {
+                label: 'Seats',
+                value: totalSeatsOwned,
+                maxValue: Math.max(6, totalSeatsOwned),
+                color: '#38BDF8',
+              },
+              {
+                label: 'Favorites',
+                value: savedIds.length,
+                maxValue: Math.max(4, savedIds.length),
+                color: '#FF5C7A',
+              },
+            ]}
+          />
         </div>
 
-        <div className="card-editorial p-5 sm:p-6 lg:col-span-5">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
-              Saved Favorites ({savedEventsList.length})
-            </h2>
-            <Link to="/saved" className="text-xs font-medium text-coral hover:underline">
-              Open all
+        <div className="card-editorial flex flex-col justify-between p-5 sm:p-6 lg:col-span-5">
+          <div>
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
+                Saved Favorites ({savedEventsList.length})
+              </h2>
+              <Link to="/saved" className="text-xs font-medium text-coral hover:underline">
+                Open all
+              </Link>
+            </div>
+            {savedEventsList.length === 0 ? (
+              <p className="mt-4 text-xs text-stone-600">
+                Tap the black heart icon on any event card to turn it pink and save it here for this
+                session and your account.
+              </p>
+            ) : (
+              <div className="mt-4 space-y-2.5">
+                {savedEventsList.slice(0, 3).map((ev) => (
+                  <Link
+                    key={ev.eventId}
+                    to={`/events/${ev.eventId}`}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs hover:border-coral transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-moss truncate">{ev.title}</p>
+                      <p className="text-[11px] text-stone-500">
+                        {ev.city} &bull; {ev.eventDate}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-mono font-bold text-coral tabular-nums">
+                      {formatSeatPrice(ev.pricePerSeat, ev.currency)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2.5 border-t border-stone-200 pt-4">
+            <Link to="/events" className="btn-coral py-2 px-4 text-xs">
+              Explore 2D &amp; 3D Seats
+            </Link>
+            <Link to="/my-bookings" className="btn-secondary py-2 px-4 text-xs">
+              E-Tickets ({confirmedBookings.length})
             </Link>
           </div>
-          {savedEventsList.length === 0 ? (
-            <p className="mt-4 text-xs text-stone-600">
-              Tap the black heart icon on any event card to turn it pink and save it here for this
-              session and your account.
-            </p>
-          ) : (
-            <div className="mt-4 space-y-2.5">
-              {savedEventsList.slice(0, 3).map((ev) => (
-                <Link
-                  key={ev.eventId}
-                  to={`/events/${ev.eventId}`}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs hover:border-coral transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-moss truncate">{ev.title}</p>
-                    <p className="text-[11px] text-stone-500">
-                      {ev.city} &bull; {ev.eventDate}
-                    </p>
-                  </div>
-                  <span className="shrink-0 font-mono font-bold text-coral tabular-nums">
-                    {formatSeatPrice(ev.pricePerSeat, ev.currency)}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
         </div>
       </div>
 

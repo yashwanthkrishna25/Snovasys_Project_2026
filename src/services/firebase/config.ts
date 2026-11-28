@@ -1,5 +1,11 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  connectAuthEmulator,
+  getAuth,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, httpsCallable, type Functions } from 'firebase/functions';
 
@@ -39,6 +45,9 @@ let emulatorsConnected = false;
 if (isFirebaseConfigured) {
   app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
   authInstance = getAuth(app);
+  if (typeof window !== 'undefined') {
+    setPersistence(authInstance, browserLocalPersistence).catch(() => undefined);
+  }
   dbInstance = getFirestore(app);
   functionsInstance = getFunctions(app);
 

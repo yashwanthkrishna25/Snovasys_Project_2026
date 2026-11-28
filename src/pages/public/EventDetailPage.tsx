@@ -234,11 +234,11 @@ export const EventDetailPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-serif text-2xl font-semibold text-moss">
-                  3D Auditorium Capacity View
+                  Interactive 2D Map &amp; 3D Seat Selector
                 </h2>
                 <p className="mt-1 text-xs text-stone-600">
-                  Visualizes real-time capacity proportions. Quantity-based reservations are
-                  committed transactionally in Firestore.
+                  Switch seamlessly between 2D Theater Map and 3D Auditorium View. Click open seats
+                  to lock them atomically for 120 seconds.
                 </p>
               </div>
             </div>
@@ -253,8 +253,10 @@ export const EventDetailPage: React.FC = () => {
                 confirmedSeatIds={event.confirmedSeatIds ?? []}
                 selectedSeats={selectedSeats}
                 interactive={!bookingClosed && availableSeats > 0}
+                defaultView="2d"
                 onToggleSeat={handleToggleSeat}
-                className="h-[340px] w-full sm:h-[410px]"
+                onQuickPickBest={handleAutoPickSeats}
+                className="h-[360px] w-full sm:h-[430px]"
               />
             </div>
           </section>

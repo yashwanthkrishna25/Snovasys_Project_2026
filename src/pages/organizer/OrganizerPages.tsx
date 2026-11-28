@@ -17,6 +17,7 @@ import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
 import { EventArenaScene } from '@/components/three/EventArenaScene';
+import { RoleDashboard3DWidget } from '@/components/three/RoleDashboard3DWidget';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import { useAuth } from '@/contexts/AuthContext';
 import { eventFormSchema } from '@/schemas/validation';
@@ -148,6 +149,32 @@ export const OrganizerDashboardPage: React.FC = () => {
               </motion.div>
             ))}
           </div>
+
+          {/* Live 3D Organizer Telemetry + Occupancy & Revenue */}
+          <RoleDashboard3DWidget
+            role="organizer"
+            title="3D Organizer Performance Hub"
+            subtitle="Interactive 3D view of live event fill, confirmed tickets, active holds, and open inventory."
+            highlightLabel="Net Revenue"
+            highlightMetric={formatSeatPrice(data.metrics.netRevenue, 'INR')}
+            bars={
+              data.events.length > 0
+                ? data.events.slice(0, 5).map((ev, i) => ({
+                    label: ev.city || `Event ${i + 1}`,
+                    value: ev.confirmedSeats + ev.activeHeldSeats,
+                    maxValue: Math.max(1, ev.capacity),
+                    color: isEventBookingClosed(ev)
+                      ? '#6B7280'
+                      : i % 2 === 0
+                        ? '#FF5C7A'
+                        : '#10B981',
+                  }))
+                : [
+                    { label: 'Capacity', value: data.metrics.totalCapacity, maxValue: 200, color: '#38BDF8' },
+                    { label: 'Confirmed', value: data.metrics.confirmedSeats, maxValue: 200, color: '#10B981' },
+                  ]
+            }
+          />
 
           {/* Live Charts & Watchlist */}
           <div className="grid gap-6 lg:grid-cols-12">
@@ -357,8 +384,52 @@ export const OrganizerEventsPage: React.FC = () => {
                     </td>
                     <td className="px-4 py-3 font-semibold text-coral">{ev.availableSeats}</td>
                     <td className="px-4 py-3">
-                      <div className="flex flex-col gap-1">
-                        <StatusBadge status={autoClosed && ev.status === 'published' ? 'closed' : ev.status} />
+                      <div className="flex flex-col items-start gap-1">
+                        {ev.status === 'archived' ? (
+                          <StatusBadge status="archived" />
+                        ) : (
+                          <button
+                            type="button"
+                            title="Click to toggle Published / Closed"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                const isCurrentlyClosed = autoClosed || ev.status === 'closed';
+                                const nextState = isCurrentlyClosed ? 'published' : 'closed';
+                                await publishEventApi(
+                                  ev.eventId,
+                                  nextState === 'published',
+                                  nextState
+                                );
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to toggle event status.'
+                                );
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold capitalize transition-all hover:scale-105 ${
+                              autoClosed || ev.status === 'closed'
+                                ? 'border-status-error/40 bg-status-error/15 text-status-error hover:bg-status-error hover:text-white'
+                                : ev.status === 'published'
+                                  ? 'border-status-success/40 bg-status-success/15 text-status-success hover:bg-status-error/15 hover:text-status-error hover:border-status-error/40'
+                                  : 'border-stone-400/40 bg-stone-500/15 text-stone-300 hover:bg-status-success/15 hover:text-status-success'
+                            }`}
+                          >
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${
+                                autoClosed || ev.status === 'closed'
+                                  ? 'bg-status-error'
+                                  : ev.status === 'published'
+                                    ? 'bg-status-success'
+                                    : 'bg-stone-400'
+                              }`}
+                            />
+                            {autoClosed && ev.status === 'published' ? 'closed' : ev.status}
+                          </button>
+                        )}
                         {ev.bookingClosesAt && (
                           <span className="inline-flex items-center gap-1 text-[10px] text-stone-500">
                             <Clock size={10} />

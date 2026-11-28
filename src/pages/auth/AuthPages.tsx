@@ -105,17 +105,10 @@ export const LoginPage: React.FC = () => {
       navigate(from, { replace: true });
       return;
     }
-    if (googleSignedIn) {
+    // Always open Home directly after login so returning sessions never stall on /login
+    if (googleSignedIn || typeof window !== 'undefined') {
       navigate('/', { replace: true });
-      return;
     }
-    const target =
-      role === 'admin'
-        ? '/admin/dashboard'
-        : role === 'organizer'
-          ? '/organizer/dashboard'
-          : '/dashboard';
-    navigate(target, { replace: true });
   }, [user, role, navigate, location.state, googleSignedIn]);
 
   const onSubmit = async (data: LoginForm) => {
