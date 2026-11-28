@@ -10,6 +10,8 @@ import { NotFoundPage, AccessDeniedPage } from '@/pages/public/StaticPages';
 import type { SeaturaEvent } from '@/types/domain';
 import { generateSeatLabels, isEventBookingClosed } from '@/utils/seatLayout';
 import { toggleSessionSavedId, getSessionSavedIds } from '@/utils/savedEventsSession';
+import { Hero3DArchitecturalFallback } from '@/components/three/EventArenaScene';
+import { SolarisDashboardVisual } from '@/components/three/SolarisDashboardVisual';
 
 const ThemeToggleHarness = () => {
   const { theme, toggleTheme } = useTheme();
@@ -124,5 +126,47 @@ describe('SEATURA UI Components & Route Pages', () => {
     expect(getSessionSavedIds('u-1')).toContain('ev-favor-test');
     toggleSessionSavedId('ev-favor-test', 'u-1');
     expect(getSessionSavedIds('u-1')).not.toContain('ev-favor-test');
+  });
+
+  it('renders Hero3DArchitecturalFallback and SolarisDashboardVisual without WebGL dependency', () => {
+    render(
+      <>
+        <Hero3DArchitecturalFallback
+          capacity={120}
+          availableSeats={90}
+          activeHeldSeats={6}
+          confirmedSeats={24}
+        />
+        <SolarisDashboardVisual
+          role="organizer"
+          greeting="Organizer Hub"
+          headlineStatLabel="Net Revenue"
+          headlineStatValue="₹7,193"
+          headlineSubtext="Live seat velocity"
+          accentCardTitle="Fill Rate"
+          accentCardValue="42%"
+          accentCardSubtitle="Booked + held"
+          gaugeLabel="Seat Utilization"
+          gaugePercent={42}
+          gaugeDetailA="24 Confirmed"
+          gaugeDetailB="6 Active Holds"
+          callouts={[
+            { label: 'OPEN', value: '90', accent: 'emerald' },
+            { label: 'HELD', value: '6', accent: 'amber' },
+            { label: 'BOOKED', value: '24', accent: 'coral' },
+            { label: 'TOTAL', value: '120', accent: 'cyan' },
+          ]}
+          pillars={[{ label: 'HYD', value: 24, maxValue: 100, displayValue: '24', color: '#FF5C7A' }]}
+          waveValues={[12, 18, 26, 34]}
+          feedTitle="Live Telemetry"
+          feedItems={[{ id: 'f1', title: 'Booking confirmed', detail: '2 seats', timeLabel: 'Now', status: 'success' }]}
+        />
+      </>
+    );
+
+    expect(screen.getByText(/3D Venue Engine Live/i)).toBeInTheDocument();
+    expect(screen.getByText(/Organizer Hub/i)).toBeInTheDocument();
+    expect(screen.getByText(/₹7,193/i)).toBeInTheDocument();
+    expect(screen.getByText(/Booking confirmed/i)).toBeInTheDocument();
   });
 });

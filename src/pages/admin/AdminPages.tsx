@@ -5,7 +5,7 @@ import { Activity, CheckCircle2, Download, Lock, Megaphone, QrCode, RefreshCw } 
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
-import { RoleDashboard3DWidget } from '@/components/three/RoleDashboard3DWidget';
+import { SolarisDashboardVisual } from '@/components/three/SolarisDashboardVisual';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import { EventFormPage } from '@/pages/organizer/OrganizerPages';
 import {
@@ -162,20 +162,59 @@ export const AdminDashboardPage: React.FC = () => {
             ))}
           </div>
 
-          {/* 3D Platform Telemetry Widget */}
-          <RoleDashboard3DWidget
+          {/* Solaris-Style 3D Platform Telemetry Hub */}
+          <SolarisDashboardVisual
             role="admin"
-            title="3D Platform Command Telemetry"
-            subtitle="Real-time 3D visualization across users, organizers, published events, confirmed seats, and active holds."
-            highlightLabel="Platform Volume"
-            highlightMetric={formatSeatPrice(data.metrics.totalRevenue, 'INR')}
-            bars={[
-              { label: 'Users', value: data.metrics.totalUsers, maxValue: Math.max(10, data.metrics.totalUsers), color: '#38BDF8' },
-              { label: 'Organizers', value: data.metrics.activeOrganizers, maxValue: Math.max(5, data.metrics.activeOrganizers), color: '#A78BFA' },
-              { label: 'Published', value: data.metrics.publishedEvents, maxValue: Math.max(8, data.metrics.totalEvents), color: '#10B981' },
-              { label: 'Held Seats', value: data.metrics.activeHeldSeats, maxValue: Math.max(20, data.metrics.totalCapacity), color: '#F59E0B' },
-              { label: 'Confirmed', value: data.metrics.confirmedSeats, maxValue: Math.max(20, data.metrics.totalCapacity), color: '#FF5C7A' },
+            greeting="SEATURA Platform Command"
+            headlineStatLabel="Total Seat Inventory"
+            headlineStatValue={`${data.metrics.confirmedSeats}/${data.metrics.totalCapacity}`}
+            headlineSubtext={`${data.metrics.publishedEvents} published event(s) • ${data.metrics.activeOrganizers} active organizers • ${data.metrics.expiredHoldsCount} expired holds released`}
+            accentCardTitle="Platform Gross Volume"
+            accentCardValue={formatSeatPrice(data.metrics.totalRevenue, 'INR')}
+            accentCardSubtitle={`${data.metrics.paymentsCount} transactions processed (${formatSeatPrice(data.metrics.refundedRevenue, 'INR')} refunded)`}
+            gaugeLabel="Reconciliation & Fill"
+            gaugePercent={
+              data.metrics.totalCapacity > 0
+                ? Math.max(
+                    100 - data.inventoryExceptions.length * 10,
+                    Math.round(
+                      ((data.metrics.confirmedSeats + data.metrics.activeHeldSeats) /
+                        data.metrics.totalCapacity) *
+                        100
+                    )
+                  )
+                : 100
+            }
+            gaugeDetailA={`${data.inventoryExceptions.length === 0 ? '100% Balanced' : `${data.inventoryExceptions.length} Mismatch`}`}
+            gaugeDetailB={`${data.metrics.availableSeats} Open Seats Platform-Wide`}
+            callouts={[
+              { label: 'Users', value: `${data.metrics.totalUsers} active`, accent: 'cyan' },
+              { label: 'Organizers', value: `${data.metrics.activeOrganizers} studios`, accent: 'emerald' },
+              { label: 'Active Holds', value: `${data.metrics.activeHeldSeats} locked`, accent: 'amber' },
+              { label: 'Confirmed', value: `${data.metrics.confirmedSeats} booked`, accent: 'coral' },
             ]}
+            pillars={
+              data.recentEvents.length > 0
+                ? data.recentEvents.slice(0, 5).map((ev, i) => ({
+                    label: ev.city || ev.title,
+                    value: ev.confirmedSeats + ev.activeHeldSeats,
+                    maxValue: Math.max(10, Math.round(ev.capacity * 0.25)),
+                    displayValue: `${ev.confirmedSeats + ev.activeHeldSeats}/${ev.capacity}`,
+                    color: i % 2 === 0 ? '#10B981' : '#FF5C7A',
+                  }))
+                : [
+                    { label: 'Users', value: data.metrics.totalUsers, maxValue: 20, color: '#38BDF8' },
+                    { label: 'Events', value: data.metrics.totalEvents, maxValue: 20, color: '#10B981' },
+                  ]
+            }
+            feedTitle="Live Ledger Feed"
+            feedItems={data.recentBookings.slice(0, 4).map((b) => ({
+              id: b.bookingId,
+              title: b.bookingReference,
+              detail: `${b.eventTitle || b.eventId} • ${formatSeatPrice(b.totalAmount, b.currency)}`,
+              status: b.status === 'confirmed' ? 'success' : 'warning',
+            }))}
+            waveValues={[18, 28, 22, 46, 38, 66, 58, Math.max(75, data.metrics.confirmedSeats * 8)]}
           />
 
           {data.inventoryExceptions.length > 0 && (
@@ -1234,38 +1273,58 @@ export const AdminLiveMonitorPage: React.FC = () => {
   const [events, setEvents] = useState<SeaturaEvent[]>([]);
   const [holds, setHolds] = useState<SeatHold[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [streamError, setStreamError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!firestoreDb) return;
-    const u1 = onSnapshot(collection(firestoreDb, 'events'), (snap) => {
-      setEvents(
-        snap.docs
-          .map((d) => d.data() as SeaturaEvent)
-          .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
-      );
-    });
-    const u2 = onSnapshot(collection(firestoreDb, 'holds'), (snap) => {
-      setHolds(
-        snap.docs
-          .map((d) => d.data() as SeatHold)
-          .filter((h) => h.status === 'active' && h.expiresAt > Date.now())
-          .sort((a, b) => b.createdAt - a.createdAt)
-      );
-    });
-    const u3 = onSnapshot(collection(firestoreDb, 'bookings'), (snap) => {
-      setBookings(
-        snap.docs
-          .map((d) => d.data() as Booking)
-          .sort((a, b) => b.createdAt - a.createdAt)
-          .slice(0, 10)
-      );
-    });
+    const u1 = onSnapshot(
+      collection(firestoreDb, 'events'),
+      (snap) => {
+        setEvents(
+          snap.docs
+            .map((d) => d.data() as SeaturaEvent)
+            .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
+        );
+      },
+      (err) => setStreamError(err.message)
+    );
+    const u2 = onSnapshot(
+      collection(firestoreDb, 'holds'),
+      (snap) => {
+        setHolds(
+          snap.docs
+            .map((d) => d.data() as SeatHold)
+            .filter((h) => h.status === 'active' && h.expiresAt > Date.now())
+            .sort((a, b) => b.createdAt - a.createdAt)
+        );
+      },
+      (err) => setStreamError(err.message)
+    );
+    const u3 = onSnapshot(
+      collection(firestoreDb, 'bookings'),
+      (snap) => {
+        setBookings(
+          snap.docs
+            .map((d) => d.data() as Booking)
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 12)
+        );
+      },
+      (err) => setStreamError(err.message)
+    );
     return () => {
       u1();
       u2();
       u3();
     };
   }, []);
+
+  const totalCap = events.reduce((s, e) => s + Number(e.capacity ?? 0), 0);
+  const totalConfirmed = events.reduce((s, e) => s + Number(e.confirmedSeats ?? 0), 0);
+  const totalHeld = events.reduce((s, e) => s + Number(e.activeHeldSeats ?? 0), 0);
+  const liveVolume = bookings
+    .filter((b) => b.status === 'confirmed')
+    .reduce((s, b) => s + Number(b.totalAmount ?? 0), 0);
 
   return (
     <DashboardShell
@@ -1275,6 +1334,50 @@ export const AdminLiveMonitorPage: React.FC = () => {
       workspaceBadge="Admin Command"
       items={ADMIN_NAV}
     >
+      {streamError && (
+        <div className="mb-5">
+          <ErrorBanner message={streamError} />
+        </div>
+      )}
+
+      <div className="mb-6">
+        <SolarisDashboardVisual
+          role="admin"
+          greeting="Real-Time Firestore Stream"
+          headlineStatLabel="Live Seats Locked + Confirmed"
+          headlineStatValue={`${totalHeld + totalConfirmed}/${totalCap}`}
+          headlineSubtext={`${events.length} events streamed via onSnapshot • ${holds.length} active checkout hold(s)`}
+          accentCardTitle="Streamed Confirmed Volume"
+          accentCardValue={formatSeatPrice(liveVolume, 'INR')}
+          accentCardSubtitle={`${bookings.length} recent bookings updated in real time`}
+          gaugeLabel="Real-Time Occupancy"
+          gaugePercent={totalCap > 0 ? Math.round(((totalConfirmed + totalHeld) / totalCap) * 100) : 0}
+          gaugeDetailA={`${totalConfirmed} Confirmed Seats`}
+          gaugeDetailB={`${totalHeld} Active Held Seats`}
+          callouts={[
+            { label: 'Events Live', value: `${events.length} tracked`, accent: 'emerald' },
+            { label: 'Active Holds', value: `${holds.length} holds`, accent: 'amber' },
+            { label: 'Bookings Feed', value: `${bookings.length} latest`, accent: 'cyan' },
+            { label: 'Zero Polling', value: 'onSnapshot Active', accent: 'coral' },
+          ]}
+          pillars={events.slice(0, 5).map((ev, i) => ({
+            label: ev.city || ev.title,
+            value: ev.confirmedSeats + ev.activeHeldSeats,
+            maxValue: Math.max(8, Math.round(ev.capacity * 0.25)),
+            displayValue: `${ev.confirmedSeats + ev.activeHeldSeats}/${ev.capacity}`,
+            color: i % 2 === 0 ? '#10B981' : '#FF5C7A',
+          }))}
+          feedTitle="Streaming Bookings"
+          feedItems={bookings.slice(0, 4).map((b) => ({
+            id: b.bookingId,
+            title: b.bookingReference,
+            detail: `${b.eventTitle || b.eventId} • ${b.seatCount} seats`,
+            status: b.status === 'confirmed' ? 'success' : 'warning',
+          }))}
+          waveValues={[15, 30, 26, 48, 42, Math.max(55, (totalConfirmed + totalHeld) * 6)]}
+        />
+      </div>
+
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-3 mb-6">
         <div className="card-editorial p-5">
           <p className="text-xs text-stone-600">Tracked Events Live</p>

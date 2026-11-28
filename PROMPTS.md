@@ -166,7 +166,27 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Updated `ProtectedRoute.tsx` so signed-in admins or organizers navigating across workspace prefixes redirect directly to their authoritative workspace dashboard, and seeded `10` events with named `confirmedSeatIds` (`A1, A2, B6, B7`, etc.).
 - **How the correction was tested:**
   - Built `functions/`, type-checked `api/`, built frontend (`tsc -b && vite build`), ran `npm run test:unit`, ran `npm run test:emulators`, and verified the running seeded live preview at `http://localhost:5173`.
+- **Commit reference:** `c9e8494` (`feat: 2D/3D theater switcher, 1-click publish/close toggles, persisted auto-home login & 10-event multi-role seed`)
+
+---
+
+## Entry 10 — Solaris-Style Animated 3D Isometric Role Dashboards & Architectural Hero Showcase
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Replace the Landing Hero `"Tap any green seat to reserve"` 2D matrix fallback with a 3D live visual stage showcase, and upgrade all three role Overview dashboards (`Attendee`, `Organizer`, `Admin`), `OrganizerAnalyticsPage`, and `AdminLiveMonitorPage` ("Live Telemetry Monitor") to rich animated 3D isometric bento telemetry dashboards.
+- **What the AI generated:**
+  - `src/components/three/SolarisDashboardVisual.tsx` (Solaris-inspired multi-card animated isometric bento suite with isometric arena SVG + flowing dashed telemetry paths, 4 HUD corner badges, coral highlight KPI card, radial gauge, SVG wave momentum chart, beveled 3D vertical pillar bars, and live activity stream).
+  - `Hero3DArchitecturalFallback` in `src/components/three/EventArenaScene.tsx` + `{ failIfMajorPerformanceCaveat: false }` WebGL initialization so `HomePage` always presents a rich architectural 3D live stage preview while `/events/:eventId` keeps full interactive 2D/3D seat picking.
+  - Integrated live telemetry feeds into `UserDashboardPage`, `OrganizerDashboardPage`, `OrganizerAnalyticsPage`, `AdminDashboardPage`, and `AdminLiveMonitorPage`.
+- **What was wrong or incomplete:**
+  - `SolarisDashboardVisual.tsx` initially hit a TypeScript error (`TS2322`) on Framer Motion's `pathLength` SVG prop type under the project's strict React 19 / Framer Motion typings.
+- **What was changed manually:**
+  - Switched the animated wave stroke reveal to `strokeDasharray` / `strokeDashoffset` + `opacity` animation, and added automated render verification in `tests/unit/pagesAndFlows.test.tsx`.
+- **How the correction was tested:**
+  - Verified full TypeScript + Vite build (`npm run build`), unit suite (`npm run test:unit`), and live Vite + Firebase emulator endpoints.
 - **Commit reference:** Pending commit on `master`.
+
 
 
 

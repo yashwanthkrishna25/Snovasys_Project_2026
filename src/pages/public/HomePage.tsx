@@ -147,6 +147,9 @@ export const HomePage: React.FC = () => {
   }, []);
 
   const liveStats = useMemo(() => {
+    const totalCapacity = events.reduce((sum, ev) => sum + Math.max(0, ev.capacity ?? 0), 0);
+    const heldSeats = events.reduce((sum, ev) => sum + Math.max(0, ev.activeHeldSeats ?? 0), 0);
+    const confirmedSeats = events.reduce((sum, ev) => sum + Math.max(0, ev.confirmedSeats ?? 0), 0);
     const openSeats = events.reduce(
       (sum, ev) =>
         sum + Math.max(0, ev.capacity - (ev.activeHeldSeats ?? 0) - (ev.confirmedSeats ?? 0)),
@@ -155,6 +158,9 @@ export const HomePage: React.FC = () => {
     const cities = Array.from(new Set(events.map((e) => e.city).filter(Boolean)));
     return {
       eventCount: events.length,
+      totalCapacity,
+      heldSeats,
+      confirmedSeats,
       openSeats,
       cities: cities.length > 0 ? cities : FEATURED_CITIES,
     };
@@ -285,10 +291,10 @@ export const HomePage: React.FC = () => {
             <div className="relative rounded-3xl border border-stone-200 bg-white p-2.5 shadow-card-hover dark:border-moss-700 dark:bg-moss-950">
               <EventArenaScene
                 mode="hero"
-                capacity={120}
-                availableSeats={82}
-                activeHeldSeats={10}
-                confirmedSeats={28}
+                capacity={liveStats.totalCapacity > 0 ? liveStats.totalCapacity : 120}
+                availableSeats={liveStats.openSeats > 0 ? liveStats.openSeats : 82}
+                activeHeldSeats={liveStats.heldSeats}
+                confirmedSeats={liveStats.confirmedSeats > 0 ? liveStats.confirmedSeats : 28}
                 className="h-[360px] w-full sm:h-[440px]"
               />
             </div>

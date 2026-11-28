@@ -31,7 +31,8 @@ function supportsWebGL(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const canvas = document.createElement('canvas');
-    return Boolean(canvas.getContext('webgl2') || canvas.getContext('webgl'));
+    const attrs: WebGLContextAttributes = { failIfMajorPerformanceCaveat: false };
+    return Boolean(canvas.getContext('webgl2', attrs) || canvas.getContext('webgl', attrs));
   } catch {
     return false;
   }
@@ -466,6 +467,112 @@ export const InteractiveSeatMap2D: React.FC<{
   );
 };
 
+export const Hero3DArchitecturalFallback: React.FC<{
+  capacity: number;
+  availableSeats: number;
+  activeHeldSeats: number;
+  confirmedSeats: number;
+}> = ({ capacity, availableSeats, activeHeldSeats, confirmedSeats }) => {
+  const pctOpen = capacity > 0 ? Math.round((availableSeats / capacity) * 100) : 100;
+  return (
+    <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden rounded-3xl bg-gradient-to-br from-[#121713] via-[#171E18] to-[#0C100D] p-6 text-stone-100">
+      <div className="pointer-events-none absolute -top-12 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-coral/25 blur-3xl" />
+
+      {/* Top HUD Badges */}
+      <div className="relative z-10 flex w-full flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-widest">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-emerald-300">
+          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+          3D Venue Engine Live
+        </span>
+        <span className="rounded-full border border-coral/40 bg-coral/15 px-3 py-1 text-coral-200 tabular-nums">
+          {pctOpen}% Inventory Open
+        </span>
+      </div>
+
+      {/* Perspective Isometric Stage & Tiered Rings */}
+      <div className="relative z-10 my-auto flex w-full max-w-[380px] flex-col items-center py-4">
+        <svg viewBox="0 0 380 210" className="w-full drop-shadow-2xl" aria-hidden="true">
+          <defs>
+            <linearGradient id="heroStageTop" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#FF5C7A" />
+              <stop offset="100%" stopColor="#F59E0B" />
+            </linearGradient>
+            <linearGradient id="heroDeckGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#263128" />
+              <stop offset="100%" stopColor="#141B15" />
+            </linearGradient>
+          </defs>
+
+          {/* Outer Acoustic Dome Halo */}
+          <path
+            d="M 55 110 A 135 90 0 0 1 325 110"
+            fill="none"
+            stroke="#FF5C7A"
+            strokeWidth="3.5"
+            opacity="0.7"
+          />
+          <path
+            d="M 75 112 A 115 74 0 0 1 305 112"
+            fill="none"
+            stroke="#2E3B30"
+            strokeWidth="2"
+          />
+
+          {/* Plinth Deck */}
+          <ellipse cx="190" cy="145" rx="145" ry="48" fill="url(#heroDeckGrad)" stroke="#324134" />
+
+          {/* Curved Tiered Auditorium Seat Arcs */}
+          <path
+            d="M 75 148 Q 190 198 305 148"
+            fill="none"
+            stroke="#10B981"
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray="6 6"
+          />
+          <path
+            d="M 98 135 Q 190 176 282 135"
+            fill="none"
+            stroke="#FF5C7A"
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray="6 6"
+          />
+          <path
+            d="M 122 122 Q 190 154 258 122"
+            fill="none"
+            stroke="#F59E0B"
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray="5 6"
+          />
+
+          {/* Glowing Stage Prism */}
+          <polygon points="190,74 242,100 190,126 138,100" fill="url(#heroStageTop)" />
+          <polygon points="138,100 190,126 190,136 138,110" fill="#BE123C" />
+          <polygon points="242,100 190,126 190,136 242,110" fill="#881337" />
+        </svg>
+
+        {/* Bottom 3 Mini Telemetry Pills */}
+        <div className="mt-2 grid w-full grid-cols-3 gap-2 text-center text-[11px] tabular-nums">
+          <div className="rounded-xl border border-moss-700/80 bg-moss-950/90 px-2.5 py-2">
+            <p className="text-[9px] uppercase tracking-wider text-stone-400">Open</p>
+            <p className="font-mono text-sm font-bold text-emerald-400">{availableSeats}</p>
+          </div>
+          <div className="rounded-xl border border-moss-700/80 bg-moss-950/90 px-2.5 py-2">
+            <p className="text-[9px] uppercase tracking-wider text-stone-400">Held</p>
+            <p className="font-mono text-sm font-bold text-amber-400">{activeHeldSeats}</p>
+          </div>
+          <div className="rounded-xl border border-moss-700/80 bg-moss-950/90 px-2.5 py-2">
+            <p className="text-[9px] uppercase tracking-wider text-stone-400">Booked</p>
+            <p className="font-mono text-sm font-bold text-coral">{confirmedSeats}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const EventArenaScene: React.FC<ArenaSceneProps> = ({
   mode = 'hero',
   capacity = 100,
@@ -521,18 +628,26 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
     [inspectedSeat]
   );
 
-  const mapFallback = (
-    <InteractiveSeatMap2D
-      seats={seats}
-      capacity={capacity}
-      availableSeats={availableSeats}
-      interactive={interactive}
-      onToggleSeat={onToggleSeat}
-      onHoverSeat={setHoveredSeat}
-    />
-  );
+  const mapFallback =
+    mode === 'hero' && !interactive ? (
+      <Hero3DArchitecturalFallback
+        capacity={capacity}
+        availableSeats={availableSeats}
+        activeHeldSeats={activeHeldSeats}
+        confirmedSeats={confirmedSeats}
+      />
+    ) : (
+      <InteractiveSeatMap2D
+        seats={seats}
+        capacity={capacity}
+        availableSeats={availableSeats}
+        interactive={interactive}
+        onToggleSeat={onToggleSeat}
+        onHoverSeat={setHoveredSeat}
+      />
+    );
 
-  const show3D = canRender3D && viewMode === '3d';
+  const show3D = canRender3D && (interactive ? viewMode === '3d' : true);
 
   return (
     <div className="space-y-3">
@@ -604,7 +719,7 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
                   position: mode === 'hero' ? [0, 3.8, 8.2] : [0, 5.2, 9.8],
                   fov: 42,
                 }}
-                gl={{ antialias: true, powerPreference: 'high-performance' }}
+                gl={{ antialias: true, failIfMajorPerformanceCaveat: false }}
               >
                 <color attach="background" args={['#171D19']} />
                 <fog attach="fog" args={['#171D19', 12, 26]} />

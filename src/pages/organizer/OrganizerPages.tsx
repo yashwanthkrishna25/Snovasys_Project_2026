@@ -17,7 +17,7 @@ import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
 import { EventArenaScene } from '@/components/three/EventArenaScene';
-import { RoleDashboard3DWidget } from '@/components/three/RoleDashboard3DWidget';
+import { SolarisDashboardVisual } from '@/components/three/SolarisDashboardVisual';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import { useAuth } from '@/contexts/AuthContext';
 import { eventFormSchema } from '@/schemas/validation';
@@ -150,30 +150,68 @@ export const OrganizerDashboardPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Live 3D Organizer Telemetry + Occupancy & Revenue */}
-          <RoleDashboard3DWidget
+          {/* Solaris-Style 3D Organizer Telemetry Hub */}
+          <SolarisDashboardVisual
             role="organizer"
-            title="3D Organizer Performance Hub"
-            subtitle="Interactive 3D view of live event fill, confirmed tickets, active holds, and open inventory."
-            highlightLabel="Net Revenue"
-            highlightMetric={formatSeatPrice(data.metrics.netRevenue, 'INR')}
-            bars={
+            greeting="Organizer Performance Studio"
+            headlineStatLabel="Net Revenue Captured"
+            headlineStatValue={formatSeatPrice(data.metrics.netRevenue, 'INR')}
+            headlineSubtext={`${data.metrics.publishedEvents} live published event(s) • ${data.metrics.availableSeats} open seats across ${data.metrics.totalCapacity} capacity`}
+            accentCardTitle="Gross Event Sales"
+            accentCardValue={formatSeatPrice(data.metrics.grossRevenue, 'INR')}
+            accentCardSubtitle={`${data.metrics.confirmedSeats} confirmed seat(s) • ${formatSeatPrice(data.metrics.refundedAmount, 'INR')} refunded`}
+            gaugeLabel="Venue Fill Rate"
+            gaugePercent={
+              data.metrics.totalCapacity > 0
+                ? Math.round(
+                    ((data.metrics.confirmedSeats + data.metrics.activeHeldSeats) /
+                      data.metrics.totalCapacity) *
+                      100
+                  )
+                : 0
+            }
+            gaugeDetailA={`${data.metrics.confirmedSeats} Booked`}
+            gaugeDetailB={`${data.metrics.activeHeldSeats} Active 120s Hold(s)`}
+            callouts={[
+              { label: 'Published', value: `${data.metrics.publishedEvents} / ${data.metrics.totalEvents} live`, accent: 'emerald' },
+              { label: 'Active Holds', value: `${data.metrics.activeHeldSeats} locked`, accent: 'amber' },
+              { label: 'Confirmed', value: `${data.metrics.confirmedSeats} seats`, accent: 'coral' },
+              { label: 'Available', value: `${data.metrics.availableSeats} open`, accent: 'cyan' },
+            ]}
+            pillars={
               data.events.length > 0
                 ? data.events.slice(0, 5).map((ev, i) => ({
-                    label: ev.city || `Event ${i + 1}`,
+                    label: ev.city || ev.title,
                     value: ev.confirmedSeats + ev.activeHeldSeats,
-                    maxValue: Math.max(1, ev.capacity),
+                    maxValue: Math.max(8, Math.round(ev.capacity * 0.25)),
+                    displayValue: `${ev.confirmedSeats + ev.activeHeldSeats}/${ev.capacity}`,
                     color: isEventBookingClosed(ev)
                       ? '#6B7280'
                       : i % 2 === 0
-                        ? '#FF5C7A'
-                        : '#10B981',
+                        ? '#10B981'
+                        : '#FF5C7A',
                   }))
                 : [
                     { label: 'Capacity', value: data.metrics.totalCapacity, maxValue: 200, color: '#38BDF8' },
                     { label: 'Confirmed', value: data.metrics.confirmedSeats, maxValue: 200, color: '#10B981' },
                   ]
             }
+            feedTitle="Recent Studio Feed"
+            feedItems={[
+              ...data.activeHolds.slice(0, 2).map((h) => ({
+                id: h.holdId,
+                title: h.eventTitle || h.eventId,
+                detail: `${h.seatCount} seats locked • awaiting pay`,
+                status: 'warning' as const,
+              })),
+              ...data.recentBookings.slice(0, 3).map((b) => ({
+                id: b.bookingId,
+                title: b.bookingReference,
+                detail: `${b.eventTitle || b.eventId} • ${formatSeatPrice(b.totalAmount, b.currency)}`,
+                status: b.status === 'confirmed' ? ('success' as const) : ('coral' as const),
+              })),
+            ]}
+            waveValues={[14, 24, 19, 42, 36, Math.max(48, data.metrics.confirmedSeats * 12), Math.max(60, Math.round(data.metrics.netRevenue / 120))]}
           />
 
           {/* Live Charts & Watchlist */}
@@ -1321,10 +1359,18 @@ export const OrganizerAnalyticsPage: React.FC = () => {
       .finally(() => setLoading(false));
   }, []);
 
+  const totalUsed = data ? data.metrics.confirmedSeats + data.metrics.activeHeldSeats : 0;
+  const fillOverall =
+    data && data.metrics.totalCapacity > 0
+      ? Math.round((totalUsed / data.metrics.totalCapacity) * 100)
+      : 0;
+  const checkedInCount = (data?.recentBookings || []).filter((b) => Boolean(b.checkedInAt)).length;
+
   return (
     <DashboardShell
       title="Event Utilization Analytics"
-      subtitle="Seat fill ratios across your hosted events."
+      subtitle="Seat fill ratios, revenue capture, and check-in conversion across your hosted events."
+      workspaceBadge="Organizer Studio"
       items={ORGANIZER_NAV}
     >
       {loading ? (
@@ -1336,24 +1382,68 @@ export const OrganizerAnalyticsPage: React.FC = () => {
           description="Publish events to track real-time utilization."
         />
       ) : (
-        <div className="card-editorial space-y-5 p-6">
-          {data.events.map((ev) => {
-            const used = ev.confirmedSeats + ev.activeHeldSeats;
-            const pct = ev.capacity > 0 ? Math.round((used / ev.capacity) * 100) : 0;
-            return (
-              <div key={ev.eventId}>
-                <div className="flex justify-between text-xs font-medium">
-                  <span className="text-moss">{ev.title}</span>
-                  <span className="text-stone-600 tabular-nums">
-                    {used} / {ev.capacity} ({pct}%)
-                  </span>
+        <div className="space-y-6">
+          <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Overall Occupancy</p>
+              <p className="mt-1 font-serif text-3xl font-semibold text-coral tabular-nums">
+                {fillOverall}%
+              </p>
+            </div>
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Confirmed Revenue</p>
+              <p className="mt-1 font-serif text-3xl font-semibold text-status-success tabular-nums">
+                {formatSeatPrice(data.metrics.netRevenue, 'INR')}
+              </p>
+            </div>
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Confirmed Tickets</p>
+              <p className="mt-1 font-serif text-3xl font-semibold text-moss tabular-nums">
+                {data.recentBookings.length}
+              </p>
+            </div>
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Gate Check-Ins Admitted</p>
+              <p className="mt-1 font-serif text-3xl font-semibold text-moss tabular-nums">
+                {checkedInCount}
+              </p>
+            </div>
+          </div>
+
+          <div className="card-editorial space-y-5 p-6">
+            <h2 className="font-serif text-xl font-semibold text-moss">
+              Per-Event Capacity &amp; Sales Velocity
+            </h2>
+            {data.events.map((ev) => {
+              const used = ev.confirmedSeats + ev.activeHeldSeats;
+              const pct = ev.capacity > 0 ? Math.round((used / ev.capacity) * 100) : 0;
+              const estRevenue = ev.confirmedSeats * Number(ev.pricePerSeat ?? 0);
+              return (
+                <div key={ev.eventId} className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+                    <div className="flex items-center gap-2">
+                      <span className="text-moss font-semibold">{ev.title}</span>
+                      <StatusBadge
+                        status={isEventBookingClosed(ev) && ev.status === 'published' ? 'closed' : ev.status}
+                      />
+                    </div>
+                    <span className="text-stone-600 tabular-nums">
+                      {used} / {ev.capacity} ({pct}%) &bull;{' '}
+                      <strong className="text-coral">
+                        {formatSeatPrice(estRevenue, ev.currency)}
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
+                    <div
+                      className="h-full rounded-full bg-coral transition-all duration-700"
+                      style={{ width: `${Math.max(pct, used > 0 ? 3 : 0)}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
-                  <div className="h-full rounded-full bg-coral" style={{ width: `${pct}%` }} />
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
     </DashboardShell>
