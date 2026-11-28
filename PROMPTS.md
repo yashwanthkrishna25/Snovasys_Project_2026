@@ -149,7 +149,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Removed the `hardwareConcurrency` WebGL block in `EventArenaScene.tsx`, gave Admin dedicated `/admin/events/create`, `/admin/events/:eventId/edit`, and `/admin/live` routes in `App.tsx`, and replaced class-name CSS overrides in `src/styles/index.css` with attribute selectors (`[class~='...']`).
 - **How the correction was tested:**
   - Verified builds (`functions`, `api`, frontend), `npm run test:unit`, and `npm run test:emulators` including 3D seat conflict locks and auto-closing deadline assertions.
-- **Commit reference:** `cb1aa6d` (`feat: interactive 3D seat selection/locking, auto-close deadlines, black-to-pink favor persistence, and distinct responsive role dashboards`)
+- **Commit reference:** [`cb1aa6d`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/cb1aa6d) (`feat: interactive 3D seat selection/locking, auto-close deadlines, black-to-pink favor persistence, and distinct responsive role dashboards`)
 
 ---
 
@@ -166,7 +166,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Updated `ProtectedRoute.tsx` so signed-in admins or organizers navigating across workspace prefixes redirect directly to their authoritative workspace dashboard, and seeded `10` events with named `confirmedSeatIds` (`A1, A2, B6, B7`, etc.).
 - **How the correction was tested:**
   - Built `functions/`, type-checked `api/`, built frontend (`tsc -b && vite build`), ran `npm run test:unit`, ran `npm run test:emulators`, and verified the running seeded live preview at `http://localhost:5173`.
-- **Commit reference:** `c9e8494` (`feat: 2D/3D theater switcher, 1-click publish/close toggles, persisted auto-home login & 10-event multi-role seed`)
+- **Commit reference:** [`c9e8494`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/c9e8494) (`feat: 2D/3D theater switcher, 1-click publish/close toggles, persisted auto-home login & 10-event multi-role seed`)
 
 ---
 
@@ -185,7 +185,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Switched the animated wave stroke reveal to `strokeDasharray` / `strokeDashoffset` + `opacity` animation, and added automated render verification in `tests/unit/pagesAndFlows.test.tsx`.
 - **How the correction was tested:**
   - Verified full TypeScript + Vite build (`npm run build`), unit suite (`npm run test:unit`), and live Vite + Firebase emulator endpoints.
-- **Commit reference:** `05c6cec` (`feat: Solaris animated 3D isometric dashboards and architectural hero showcase`)
+- **Commit reference:** [`05c6cec`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/05c6cec) (`feat: Solaris animated 3D isometric dashboards and architectural hero showcase`)
 
 ---
 
@@ -203,7 +203,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Restored `Sparkles` import in `UserPages.tsx` and updated `tests/unit/pagesAndFlows.test.tsx` to assert `3D Stage Experience`.
 - **How the correction was tested:**
   - Built frontend (`tsc -b && vite build`), executed `npm run test:unit`, and verified live Vite (`http://localhost:5173`) + seeded Firebase emulators.
-- **Commit reference:** `6a00080` (`feat: 3D Cinema & Concert Hall Seat/Hall POV viewer and upgraded role dashboards`)
+- **Commit reference:** [`6a00080`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/6a00080) (`feat: 3D Cinema & Concert Hall Seat/Hall POV viewer and upgraded role dashboards`)
 
 ---
 
@@ -222,7 +222,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Verified and deduplicated unused state declarations in `UserPages.tsx`, ran full production build, Vitest unit suite, and verified emulator-backed seat hold/confirm locking.
 - **How the correction was tested:**
   - Built frontend (`npm run build`), executed `npm run test:unit`, verified seat lock/confirm isolation on running Firebase Emulators, and confirmed live `http://localhost:5173`.
-- **Commit reference:** `b88f77d` (`feat: 3D Hall & Seat POV in all role dashboards, lazy Three.js & route prefetching`)
+- **Commit reference:** [`b88f77d`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/b88f77d) (`feat: 3D Hall & Seat POV in all role dashboards, lazy Three.js & route prefetching`)
 
 ---
 
@@ -241,7 +241,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Replaced composite-indexed queries with equality/in queries sorted safely in memory and verified production TypeScript build + Vitest unit suite.
 - **How the correction was tested:**
   - Verified full TypeScript + Vite build (`npm run build`), `npm run lint`, and `npm run test:unit` before pushing to GitHub `main`.
-- **Commit reference:** `2532dd6` (`fix: mobile layout alignment, unified role menus, index-free queries & auto-seeded starter events`)
+- **Commit reference:** [`2532dd6`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/2532dd6) (`fix: mobile layout alignment, unified role menus, index-free queries & auto-seeded starter events`)
 
 ---
 
@@ -259,7 +259,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Verified `npx tsc -p api/tsconfig.json --noEmit`, `npm run build`, and `npm run test:unit` all pass with exit code `0`.
 - **How the correction was tested:**
   - Ran `NodeNext` TypeScript type-check across all `api/**/*.ts` serverless handlers plus frontend build and Vitest unit tests.
-- **Commit reference:** `c61ba09` (`fix: Vercel Node ESM .js imports, NodeNext tsconfig & resilient Firebase Admin init`)
+- **Commit reference:** [`c61ba09`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/c61ba09) (`fix: Vercel Node ESM .js imports, NodeNext tsconfig & resilient Firebase Admin init`)
 
 ---
 
