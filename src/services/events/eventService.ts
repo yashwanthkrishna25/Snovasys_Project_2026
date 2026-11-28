@@ -98,6 +98,9 @@ export interface CreateEventPayload {
   eventDate: string;
   startTime: string;
   endTime: string;
+  pricePerSeat?: number;
+  currency?: 'INR' | 'USD' | 'EUR';
+  highlights?: string[];
   capacity: number;
   status?: 'draft' | 'published';
 }

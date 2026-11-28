@@ -19,6 +19,9 @@ const createHoldSchema = z.object({
 const confirmHoldSchema = z.object({
   holdId: z.string().min(1),
   idempotencyKey: z.string().trim().min(8).max(256),
+  paymentMethod: z.enum(['upi_qr', 'card', 'netbanking', 'wallet', 'free']).optional(),
+  cardLast4: z.string().trim().max(4).nullable().optional(),
+  upiId: z.string().trim().max(80).nullable().optional(),
 });
 
 const cancelHoldSchema = z.object({
@@ -55,11 +58,26 @@ export const confirmHold = onCall(async (request) => {
 
   const result = await confirmHoldTx({
     userId: ctx.uid,
+    userEmail: ctx.email,
     holdId: parsed.data.holdId,
     idempotencyKey: parsed.data.idempotencyKey,
+    paymentMethod: parsed.data.paymentMethod,
+    cardLast4: parsed.data.cardLast4,
+    upiId: parsed.data.upiId,
   });
 
   return result;
+});
+
+export const getMyPayments = onCall(async (request) => {
+  const ctx = await requireAuth(request);
+  const snap = await db
+    .collection('payments')
+    .where('userId', '==', ctx.uid)
+    .orderBy('createdAt', 'desc')
+    .limit(100)
+    .get();
+  return { payments: snap.docs.map((d) => d.data()) };
 });
 
 export const cancelHold = onCall(async (request) => {

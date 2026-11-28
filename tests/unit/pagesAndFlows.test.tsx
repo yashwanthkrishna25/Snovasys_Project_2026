@@ -47,6 +47,8 @@ describe('SEATURA UI Components & Route Pages', () => {
       eventDate: '2026-12-20',
       startTime: '19:30',
       endTime: '22:00',
+      pricePerSeat: 799,
+      currency: 'INR',
       capacity: 100,
       activeHeldSeats: 8,
       confirmedSeats: 22,

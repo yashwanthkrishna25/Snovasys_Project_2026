@@ -99,3 +99,21 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Executed `npm run build` (`tsc -b && vite build`) -> exited with code `0`, building `dist/index.html` and route/vendor chunks cleanly.
 - **Commit reference:** `docs: add architecture, schema, API, security, testing, deployment, and PROMPTS.md`
 
+---
+
+## Entry 6 — Checkout QR/Card Payments, Photo Upload, Location Search & Groq AI Security
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Add temporary QR code / Card / NetBanking checkout tied atomically to hold confirmation and refunds, local cover photo upload, city/location search (e.g. Hyderabad), password visibility toggle + Google auth on Login/Register, full Organizer & Admin payment/settings views, and a role-aware Groq AI chatbot.
+- **What the AI generated:**
+  - `QrCodeBox.tsx`, `SeaturaChatbot.tsx`, `compressImageFileToDataUrl` in `src/utils/imageUpload.ts`, `payments` ledger writes inside `confirmHoldTx` / `cancelBookingTx`, `chatAssistant` backend RPC, and Vercel `/api/rpc/[fn].ts` adapter.
+- **What was wrong or incomplete:**
+  - Initial `CountdownTimer` implementation could fire `onExpired` repeatedly after reaching zero if `onExpired` was passed as an inline arrow function, and creating separate Vercel API files for all 30 RPCs would have exceeded Vercel Hobby's 12-serverless-function limit. Also, client-provided Groq API keys must never be prefixed with `VITE_` or committed to `.env.example`.
+- **What was changed manually:**
+  - Refactored `CountdownTimer` to clear its interval at zero and guard `onExpired` with a `firedForExpiryRef` single-shot check.
+  - Consolidated all 30 backend RPCs behind one dynamic Vercel Serverless endpoint (`api/rpc/[fn].ts`) plus one cron handler (`api/cron/expire-holds.ts`), keeping `GROQ_API_KEY` and `FIREBASE_SERVICE_ACCOUNT_JSON` strictly server-side.
+- **How the correction was tested:**
+  - Verified `CountdownTimer` single-shot expiry (`onExpired` called once), `EventCard` pricing/availability, and `SeaturaLogo` unique gradient IDs via `npm run test:unit`, plus full production build and emulator integration/security suites.
+- **Commit reference:** `feat: add QR checkout payments, photo upload, location search, and role-aware Groq AI`
+

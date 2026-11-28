@@ -39,9 +39,14 @@ export const profileSchema = z.object({
   photoURL: z
     .string()
     .trim()
-    .url('Please enter a valid URL')
-    .or(z.literal(''))
+    .refine(
+      (val) => !val || val.startsWith('http://') || val.startsWith('https://') || val.startsWith('data:image/'),
+      'Enter a valid URL or upload an image'
+    )
     .optional(),
+  phone: z.string().trim().max(24).optional(),
+  defaultCity: z.string().trim().max(60).optional(),
+  organizationBio: z.string().trim().max(400).optional(),
 });
 
 export const eventFormSchema = z.object({
@@ -52,13 +57,27 @@ export const eventFormSchema = z.object({
     .min(20, 'Description must be at least 20 characters')
     .max(3000),
   category: z.enum(EVENT_CATEGORIES as [string, ...string[]]),
-  coverImage: z.string().trim().url('Please enter a valid image URL'),
+  coverImage: z
+    .string()
+    .trim()
+    .refine(
+      (val) =>
+        val.startsWith('https://') || val.startsWith('http://') || val.startsWith('data:image/'),
+      'Provide a valid image URL or upload an event photo'
+    ),
   venue: z.string().trim().min(2, 'Venue is required').max(120),
   city: z.string().trim().min(2, 'City is required').max(80),
   country: z.string().trim().min(2, 'Country is required').max(80),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format'),
   startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:mm time format'),
   endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:mm time format'),
+  pricePerSeat: z.coerce
+    .number()
+    .min(0, 'Price cannot be negative')
+    .max(500000, 'Price is too high')
+    .default(499),
+  currency: z.enum(['INR', 'USD', 'EUR']).default('INR'),
+  highlightsText: z.string().max(400).optional(),
   capacity: z.coerce
     .number()
     .int('Capacity must be a whole number')
@@ -72,4 +91,3 @@ export const seatQuantitySchema = z
   .int('Seat count must be a whole number')
   .min(1, 'Select at least 1 seat')
   .max(500, 'Maximum 500 seats per hold request');
-

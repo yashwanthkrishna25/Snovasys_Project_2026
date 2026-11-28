@@ -12,18 +12,30 @@ import { EVENT_CATEGORIES } from '../utils/constants';
 import { fail } from '../utils/errors';
 import { db } from '../utils/firebase';
 
+const imageStringSchema = z
+  .string()
+  .trim()
+  .max(650000)
+  .refine(
+    (v) => v.startsWith('https://') || v.startsWith('http://') || v.startsWith('data:image/'),
+    'Must be an image URL or uploaded image'
+  );
+
 const eventPayloadSchema = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().min(20).max(3000),
   category: z.enum(EVENT_CATEGORIES),
-  coverImage: z.string().trim().url(),
-  gallery: z.array(z.string().trim().url()).optional().default([]),
+  coverImage: imageStringSchema,
+  gallery: z.array(imageStringSchema).optional().default([]),
   venue: z.string().trim().min(2).max(120),
   city: z.string().trim().min(2).max(80),
   country: z.string().trim().min(2).max(80),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  pricePerSeat: z.number().min(0).max(500000).optional().default(499),
+  currency: z.enum(['INR', 'USD', 'EUR']).optional().default('INR'),
+  highlights: z.array(z.string().trim().max(120)).optional().default([]),
   capacity: z.number().int().min(1).max(100000),
   status: z.enum(['draft', 'published']).optional().default('published'),
 });
@@ -67,6 +79,9 @@ export const createEvent = onCall(async (request) => {
     eventDate: data.eventDate,
     startTime: data.startTime,
     endTime: data.endTime,
+    pricePerSeat: data.pricePerSeat,
+    currency: data.currency,
+    highlights: data.highlights,
     capacity: data.capacity,
     activeHeldSeats: 0,
     confirmedSeats: 0,

@@ -25,6 +25,16 @@ export const EVENT_CATEGORIES: EventCategory[] = [
 export type EventStatus = 'draft' | 'published' | 'archived' | 'cancelled';
 export type HoldStatus = 'active' | 'confirmed' | 'cancelled' | 'expired';
 export type BookingStatus = 'confirmed' | 'cancelled';
+export type PaymentMethod = 'upi_qr' | 'card' | 'netbanking' | 'wallet' | 'free';
+export type PaymentStatus = 'paid' | 'refunded' | 'free';
+
+export interface UserPreferences {
+  defaultCity?: string;
+  phone?: string;
+  organizationBio?: string;
+  emailNotifications?: boolean;
+  holdReminders?: boolean;
+}
 
 export interface UserProfile {
   uid: string;
@@ -34,6 +44,7 @@ export interface UserProfile {
   role: UserRole;
   status: UserStatus;
   emailVerified: boolean;
+  preferences?: UserPreferences;
   createdAt: string | number;
   updatedAt: string | number;
 }
@@ -54,6 +65,9 @@ export interface SeaturaEvent {
   eventDate: string; // ISO YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string; // HH:mm
+  pricePerSeat: number;
+  currency: string;
+  highlights?: string[];
   capacity: number;
   activeHeldSeats: number;
   confirmedSeats: number;
@@ -71,6 +85,9 @@ export interface SeatHold {
   eventVenue?: string;
   userId: string;
   seatCount: number;
+  pricePerSeat?: number;
+  totalAmount?: number;
+  currency?: string;
   status: HoldStatus;
   createdAt: number;
   expiresAt: number;
@@ -89,12 +106,42 @@ export interface Booking {
   userId: string;
   holdId: string;
   seatCount: number;
+  pricePerSeat?: number;
+  totalAmount?: number;
+  currency?: string;
+  paymentId?: string;
+  paymentMethod?: PaymentMethod;
+  paymentStatus?: PaymentStatus;
+  transactionRef?: string;
   status: BookingStatus;
   idempotencyKeyHash: string;
   createdAt: number;
   confirmedAt: number;
   cancelledAt: number | null;
   bookingReference: string;
+}
+
+export interface PaymentRecord {
+  paymentId: string;
+  bookingId: string;
+  bookingReference: string;
+  holdId: string;
+  eventId: string;
+  eventTitle: string;
+  organizerId: string;
+  userId: string;
+  userEmail: string;
+  seatCount: number;
+  unitPrice: number;
+  amount: number;
+  currency: string;
+  method: PaymentMethod;
+  cardLast4?: string | null;
+  upiId?: string | null;
+  transactionRef: string;
+  status: PaymentStatus;
+  createdAt: number;
+  refundedAt: number | null;
 }
 
 export interface AuditLog {
@@ -146,12 +193,16 @@ export interface AdminDashboardData {
     expiredHoldsCount: number;
     cancelledBookingsCount: number;
     totalBookingsCount: number;
+    totalRevenue: number;
+    refundedRevenue: number;
+    paymentsCount: number;
   };
   categoryDistribution: Array<{ category: string; count: number; seatsBooked: number }>;
   recentBookings: Booking[];
   recentEvents: SeaturaEvent[];
   recentUsers: UserProfile[];
   recentAuditLogs: AuditLog[];
+  recentPayments: PaymentRecord[];
   inventoryExceptions: InventoryReconciliationRow[];
 }
 
@@ -163,9 +214,12 @@ export interface OrganizerDashboardData {
     activeHeldSeats: number;
     confirmedSeats: number;
     availableSeats: number;
+    grossRevenue: number;
+    netRevenue: number;
+    refundedAmount: number;
   };
   events: SeaturaEvent[];
   recentBookings: Booking[];
   activeHolds: SeatHold[];
+  payments: PaymentRecord[];
 }
-

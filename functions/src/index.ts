@@ -23,6 +23,7 @@ export {
   createHold,
   getMyBookings,
   getMyHolds,
+  getMyPayments,
 } from './booking/bookingHandlers';
 
 export {
@@ -32,10 +33,12 @@ export {
 } from './scheduled/expiryWorker';
 
 export {
+  chatAssistant,
   createNotification,
   getAdminBookings,
   getAdminDashboard,
   getAdminEvents,
+  getAdminPayments,
   getAdminUsers,
   getAuditLogs,
   getOrganizerDashboard,

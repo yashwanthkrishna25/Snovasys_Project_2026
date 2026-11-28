@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { MapPin } from 'lucide-react';
 import { EventCard } from '@/components/events/EventCard';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { EmptyState, ErrorBanner, SkeletonCard } from '@/components/ui/UIPrimitives';
@@ -16,15 +17,16 @@ export const EventsPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(searchParams.get('category') || 'All');
-  const [locationFilter, setLocationFilter] = useState('');
+  const [locationFilter, setLocationFilter] = useState(searchParams.get('location') || '');
   const [dateFilter, setDateFilter] = useState('');
   const [onlyAvailable, setOnlyAvailable] = useState(false);
-  const [sortBy, setSortBy] = useState<'date' | 'availability' | 'title'>('date');
+  const [sortBy, setSortBy] = useState<'date' | 'availability' | 'price' | 'title'>('date');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   useEffect(() => {
-    const paramCat = searchParams.get('category');
-    setCategory(paramCat || 'All');
+    setCategory(searchParams.get('category') || 'All');
+    const loc = searchParams.get('location');
+    if (loc !== null) setLocationFilter(loc);
   }, [searchParams]);
 
   useEffect(() => {
@@ -43,6 +45,11 @@ export const EventsPage: React.FC = () => {
     return unsub;
   }, []);
 
+  const availableCities = useMemo(
+    () => Array.from(new Set(events.map((e) => e.city).filter(Boolean))).sort(),
+    [events]
+  );
+
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     const locTerm = locationFilter.trim().toLowerCase();
@@ -53,7 +60,9 @@ export const EventsPage: React.FC = () => {
         term &&
         !ev.title.toLowerCase().includes(term) &&
         !ev.description.toLowerCase().includes(term) &&
-        !ev.organizerName.toLowerCase().includes(term)
+        !ev.organizerName.toLowerCase().includes(term) &&
+        !ev.city.toLowerCase().includes(term) &&
+        !ev.venue.toLowerCase().includes(term)
       ) {
         return false;
       }
@@ -61,7 +70,8 @@ export const EventsPage: React.FC = () => {
         locTerm &&
         !ev.city.toLowerCase().includes(locTerm) &&
         !ev.venue.toLowerCase().includes(locTerm) &&
-        !ev.country.toLowerCase().includes(locTerm)
+        !ev.country.toLowerCase().includes(locTerm) &&
+        !ev.title.toLowerCase().includes(locTerm)
       ) {
         return false;
       }
@@ -73,6 +83,7 @@ export const EventsPage: React.FC = () => {
 
     matches.sort((a, b) => {
       if (sortBy === 'title') return a.title.localeCompare(b.title);
+      if (sortBy === 'price') return Number(a.pricePerSeat ?? 0) - Number(b.pricePerSeat ?? 0);
       if (sortBy === 'availability') {
         const availA = a.capacity - a.activeHeldSeats - a.confirmedSeats;
         const availB = b.capacity - b.activeHeldSeats - b.confirmedSeats;
@@ -86,6 +97,16 @@ export const EventsPage: React.FC = () => {
 
   const visibleEvents = filtered.slice(0, visibleCount);
 
+  const updateLocationParam = (val: string) => {
+    setLocationFilter(val);
+    if (val.trim()) {
+      searchParams.set('location', val.trim());
+    } else {
+      searchParams.delete('location');
+    }
+    setSearchParams(searchParams, { replace: true });
+  };
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
       <div className="max-w-2xl">
@@ -96,7 +117,8 @@ export const EventsPage: React.FC = () => {
           Discover Upcoming Events
         </h1>
         <p className="mt-3 text-sm text-stone-600">
-          Availability updates in real time using{' '}
+          Search any city (e.g. Hyderabad, Bengaluru, Mumbai) or category. Availability updates in
+          real time via{' '}
           <code className="rounded bg-stone-200 px-1.5 py-0.5 text-xs">
             capacity - activeHeldSeats - confirmedSeats
           </code>
@@ -115,7 +137,7 @@ export const EventsPage: React.FC = () => {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by event title or organizer…"
+              placeholder="Search title, organizer, or city…"
               aria-label="Search events"
               className="input-editorial pl-10"
             />
@@ -143,14 +165,20 @@ export const EventsPage: React.FC = () => {
             ))}
           </select>
 
-          <input
-            type="text"
-            value={locationFilter}
-            onChange={(e) => setLocationFilter(e.target.value)}
-            placeholder="City or venue…"
-            aria-label="Filter by location"
-            className="input-editorial"
-          />
+          <div className="relative">
+            <MapPin
+              size={15}
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-coral"
+            />
+            <input
+              type="text"
+              value={locationFilter}
+              onChange={(e) => updateLocationParam(e.target.value)}
+              placeholder="City or venue (e.g. Hyderabad)…"
+              aria-label="Filter by location"
+              className="input-editorial pl-9"
+            />
+          </div>
 
           <input
             type="date"
@@ -160,6 +188,38 @@ export const EventsPage: React.FC = () => {
             className="input-editorial"
           />
         </div>
+
+        {/* City quick pills */}
+        {availableCities.length > 0 && (
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-stone-500">Cities:</span>
+            <button
+              type="button"
+              onClick={() => updateLocationParam('')}
+              className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                !locationFilter
+                  ? 'bg-moss text-white'
+                  : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral'
+              }`}
+            >
+              All Cities
+            </button>
+            {availableCities.map((city) => (
+              <button
+                key={city}
+                type="button"
+                onClick={() => updateLocationParam(city)}
+                className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                  locationFilter.toLowerCase() === city.toLowerCase()
+                    ? 'bg-coral text-white'
+                    : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral'
+                }`}
+              >
+                {city}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-stone-200 pt-4">
           <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-moss">
@@ -176,12 +236,15 @@ export const EventsPage: React.FC = () => {
             <span className="text-stone-600 tabular-nums">{filtered.length} event(s)</span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as 'date' | 'availability' | 'title')}
+              onChange={(e) =>
+                setSortBy(e.target.value as 'date' | 'availability' | 'price' | 'title')
+              }
               aria-label="Sort events"
               className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-moss focus:border-coral focus:outline-none"
             >
               <option value="date">Sort by Date</option>
               <option value="availability">Most Available</option>
+              <option value="price">Lowest Price</option>
               <option value="title">Alphabetical</option>
             </select>
           </div>
@@ -205,20 +268,21 @@ export const EventsPage: React.FC = () => {
           <EmptyState
             icon="search"
             title="No matching events"
-            description="Try clearing one of your filters or exploring a different category."
+            description="No published events matched your current city or search filters."
             action={
               <button
                 type="button"
                 onClick={() => {
                   setSearch('');
                   setCategory('All');
-                  setLocationFilter('');
                   setDateFilter('');
                   setOnlyAvailable(false);
+                  setLocationFilter('');
+                  setSearchParams({}, { replace: true });
                 }}
                 className="btn-secondary"
               >
-                Reset Filters
+                Reset All Filters
               </button>
             }
           />
@@ -247,4 +311,3 @@ export const EventsPage: React.FC = () => {
     </div>
   );
 };
-

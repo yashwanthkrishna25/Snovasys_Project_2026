@@ -98,21 +98,155 @@ function toSlug(title: string): string {
     .slice(0, 60);
 }
 
+const imageStringSchema = z
+  .string()
+  .trim()
+  .max(650000, 'Image payload is too large (keep under 500KB)')
+  .refine(
+    (v) => v.startsWith('https://') || v.startsWith('http://') || v.startsWith('data:image/'),
+    'Must be an image URL or uploaded image'
+  );
+
 const eventPayloadSchema = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().min(20).max(3000),
   category: z.enum(EVENT_CATEGORIES),
-  coverImage: z.string().trim().url(),
-  gallery: z.array(z.string().trim().url()).optional().default([]),
+  coverImage: imageStringSchema,
+  gallery: z.array(imageStringSchema).optional().default([]),
   venue: z.string().trim().min(2).max(120),
   city: z.string().trim().min(2).max(80),
   country: z.string().trim().min(2).max(80),
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
+  pricePerSeat: z.number().min(0).max(500000).optional().default(499),
+  currency: z.enum(['INR', 'USD', 'EUR']).optional().default('INR'),
+  highlights: z.array(z.string().trim().max(120)).optional().default([]),
   capacity: z.number().int().min(1).max(100000),
   status: z.enum(['draft', 'published']).optional().default('published'),
 });
+
+async function runGroqAssistant(params: {
+  message: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  roleLabel: 'guest' | UserRole;
+  uid: string | null;
+  currentPath?: string;
+}): Promise<{ reply: string; model: string }> {
+  // Fetch live safe published events summary so assistant gives grounded answers
+  const eventsSnap = await adminDb
+    .collection('events')
+    .where('status', '==', 'published')
+    .orderBy('eventDate', 'asc')
+    .limit(12)
+    .get();
+  const eventsList = eventsSnap.docs.map((d) => {
+    const e = d.data();
+    return `${String(e.title)} | ${String(e.category)} | ${String(e.city)}, ${String(
+      e.venue
+    )} | ${String(e.eventDate)} ${String(e.startTime)} | Price: ${String(
+      e.currency ?? 'INR'
+    )} ${Number(e.pricePerSeat ?? 0)} | Open seats: ${Number(e.availableSeats ?? 0)}/${Number(
+      e.capacity ?? 0
+    )}`;
+  });
+
+  let roleStats = 'Role: Public Guest (not signed in).';
+  if (params.uid && params.roleLabel === 'user') {
+    const [holdsSnap, bookingsSnap] = await Promise.all([
+      adminDb
+        .collection('holds')
+        .where('userId', '==', params.uid)
+        .where('status', '==', 'active')
+        .get(),
+      adminDb.collection('bookings').where('userId', '==', params.uid).get(),
+    ]);
+    roleStats = `Role: Authenticated Attendee. Active holds: ${holdsSnap.size}. Total bookings: ${bookingsSnap.size}.`;
+  } else if (params.uid && params.roleLabel === 'organizer') {
+    const orgEventsSnap = await adminDb
+      .collection('events')
+      .where('organizerId', '==', params.uid)
+      .get();
+    const totalSeats = orgEventsSnap.docs.reduce((s, d) => s + Number(d.data().capacity ?? 0), 0);
+    const confirmed = orgEventsSnap.docs.reduce(
+      (s, d) => s + Number(d.data().confirmedSeats ?? 0),
+      0
+    );
+    roleStats = `Role: Event Organizer. Managed events: ${orgEventsSnap.size}. Confirmed seats across events: ${confirmed}/${totalSeats}.`;
+  } else if (params.uid && params.roleLabel === 'admin') {
+    const [uSnap, eSnap, bSnap] = await Promise.all([
+      adminDb.collection('users').get(),
+      adminDb.collection('events').get(),
+      adminDb.collection('bookings').get(),
+    ]);
+    roleStats = `Role: Platform Administrator (full access). Users: ${uSnap.size}, Events: ${eSnap.size}, Bookings: ${bSnap.size}.`;
+  }
+
+  const systemPrompt = [
+    'You are SEATURA Concierge, the intelligent AI assistant inside the SEATURA 3D Event Discovery & Concurrency-Safe Booking Platform.',
+    roleStats,
+    params.currentPath ? `Current page: ${params.currentPath}` : '',
+    'Platform guarantees: (G1) Zero overselling via serialized Firestore transactions on events/{eventId}, (G2) 120-second temporary holds with auto-expiration & lazy cleanup, (G3) Idempotent confirmation via deterministic sha256 idempotencyKeys, (G4) Server-side ownership & RBAC checks, (G5) Exact inventory reconciliation available = capacity - activeHeldSeats - confirmedSeats.',
+    'Checkout supports UPI/QR Code, Credit/Debit Card, and NetBanking/Wallet simulated payments (or Free tickets).',
+    'Currently published live events:',
+    eventsList.length > 0 ? eventsList.join('\n') : 'No published events yet.',
+    'Give concise, accurate, actionable guidance tailored to the user’s exact role. If they ask about events in a city (e.g. Hyderabad, Bengaluru, Mumbai), list matching published events from above or tell them how to search on /events?location=<city>. Never invent fake events or leak private user IDs.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return {
+      model: 'local-fallback',
+      reply: `SEATURA Assistant (${params.roleLabel.toUpperCase()} mode): I found ${
+        eventsList.length
+      } live published event(s). You can filter by city on /events (e.g., /events?location=Hyderabad), reserve seats for a 120-second hold, and confirm using QR/UPI or Card checkout. (Configure GROQ_API_KEY in server environment variables to enable full Groq LLM responses.)`,
+    };
+  }
+
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    ...params.history.slice(-8),
+    { role: 'user', content: params.message },
+  ];
+
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: 'llama-3.3-70b-versatile',
+      messages,
+      temperature: 0.4,
+      max_tokens: 450,
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    console.error('[Groq API error]', response.status, errText);
+    return {
+      model: 'fallback',
+      reply: `I could not reach Groq right now (${response.status}), but here is live info: ${
+        eventsList.length
+      } published event(s) are open. Visit /events to filter by city or ask again in a moment.`,
+    };
+  }
+
+  const payload = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    model?: string;
+  };
+  return {
+    model: payload.model || 'llama-3.3-70b-versatile',
+    reply:
+      payload.choices?.[0]?.message?.content?.trim() ||
+      'How can I help with your SEATURA reservations today?',
+  };
+}
 
 export async function dispatchRpc(
   fnName: string,
@@ -128,7 +262,7 @@ export async function dispatchRpc(
       const parsed = z
         .object({
           displayName: z.string().trim().min(2).max(80),
-          photoURL: z.string().trim().url().nullable().optional(),
+          photoURL: z.string().trim().nullable().optional(),
         })
         .safeParse(data);
       if (!parsed.success) {
@@ -151,6 +285,13 @@ export async function dispatchRpc(
         role: 'user',
         status: 'active',
         emailVerified: Boolean(decoded.email_verified),
+        preferences: {
+          defaultCity: '',
+          phone: '',
+          organizationBio: '',
+          emailNotifications: true,
+          holdReminders: true,
+        },
         createdAt: now,
         updatedAt: now,
       };
@@ -182,19 +323,30 @@ export async function dispatchRpc(
       const parsed = z
         .object({
           displayName: z.string().trim().min(2).max(80),
-          photoURL: z.string().trim().url().or(z.literal('')).nullable().optional(),
+          photoURL: z.string().trim().or(z.literal('')).nullable().optional(),
+          preferences: z
+            .object({
+              defaultCity: z.string().trim().max(60).optional(),
+              phone: z.string().trim().max(24).optional(),
+              organizationBio: z.string().trim().max(400).optional(),
+              emailNotifications: z.boolean().optional(),
+              holdReminders: z.boolean().optional(),
+            })
+            .optional(),
         })
         .safeParse(data);
       if (!parsed.success) fail('invalid-argument', 'Invalid profile update payload.');
 
-      await adminDb
-        .collection('users')
-        .doc(ctx.uid)
-        .update({
-          displayName: parsed.data.displayName,
-          photoURL: parsed.data.photoURL ? parsed.data.photoURL : null,
-          updatedAt: Date.now(),
-        });
+      const updateFields: Record<string, unknown> = {
+        displayName: parsed.data.displayName,
+        photoURL: parsed.data.photoURL ? parsed.data.photoURL : null,
+        updatedAt: Date.now(),
+      };
+      if (parsed.data.preferences) {
+        updateFields.preferences = parsed.data.preferences;
+      }
+
+      await adminDb.collection('users').doc(ctx.uid).update(updateFields);
       const updated = (await adminDb.collection('users').doc(ctx.uid).get()).data();
       return { profile: updated };
     }
@@ -285,6 +437,9 @@ export async function dispatchRpc(
         eventDate: ev.eventDate,
         startTime: ev.startTime,
         endTime: ev.endTime,
+        pricePerSeat: ev.pricePerSeat,
+        currency: ev.currency,
+        highlights: ev.highlights,
         capacity: ev.capacity,
         activeHeldSeats: 0,
         confirmedSeats: 0,
@@ -300,7 +455,7 @@ export async function dispatchRpc(
         actorRole: ctx.role,
         resourceType: 'event',
         resourceId: eventRef.id,
-        metadata: { title: ev.title, capacity: ev.capacity, status: ev.status },
+        metadata: { title: ev.title, capacity: ev.capacity, pricePerSeat: ev.pricePerSeat },
       });
       return { event: eventDoc };
     }
@@ -467,15 +622,25 @@ export async function dispatchRpc(
     case 'confirmHold': {
       const ctx = await requireAuth(authHeader);
       const parsed = z
-        .object({ holdId: z.string().min(1), idempotencyKey: z.string().trim().min(8).max(256) })
+        .object({
+          holdId: z.string().min(1),
+          idempotencyKey: z.string().trim().min(8).max(256),
+          paymentMethod: z.enum(['upi_qr', 'card', 'netbanking', 'wallet', 'free']).optional(),
+          cardLast4: z.string().trim().max(4).nullable().optional(),
+          upiId: z.string().trim().max(80).nullable().optional(),
+        })
         .safeParse(data);
       if (!parsed.success) {
         fail('invalid-argument', parsed.error.issues[0]?.message ?? 'Invalid confirmation request.');
       }
       return confirmHoldTx({
         userId: ctx.uid,
+        userEmail: ctx.email,
         holdId: parsed.data.holdId,
         idempotencyKey: parsed.data.idempotencyKey,
+        paymentMethod: parsed.data.paymentMethod,
+        cardLast4: parsed.data.cardLast4,
+        upiId: parsed.data.upiId,
       });
     }
 
@@ -508,6 +673,17 @@ export async function dispatchRpc(
         .limit(100)
         .get();
       return { bookings: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getMyPayments': {
+      const ctx = await requireAuth(authHeader);
+      const snap = await adminDb
+        .collection('payments')
+        .where('userId', '==', ctx.uid)
+        .orderBy('createdAt', 'desc')
+        .limit(100)
+        .get();
+      return { payments: snap.docs.map((d) => d.data()) };
     }
 
     case 'getMyHolds': {
@@ -566,19 +742,22 @@ export async function dispatchRpc(
     case 'getAdminDashboard': {
       await requireRole(authHeader, ['admin']);
       await expireStaleHoldsBatch(undefined, 150);
-      const [usersSnap, eventsSnap, bookingsSnap, holdsSnap, auditSnap] = await Promise.all([
-        adminDb.collection('users').get(),
-        adminDb.collection('events').get(),
-        adminDb.collection('bookings').orderBy('createdAt', 'desc').limit(200).get(),
-        adminDb.collection('holds').orderBy('createdAt', 'desc').limit(200).get(),
-        adminDb.collection('auditLogs').orderBy('timestamp', 'desc').limit(40).get(),
-      ]);
+      const [usersSnap, eventsSnap, bookingsSnap, holdsSnap, auditSnap, paymentsSnap] =
+        await Promise.all([
+          adminDb.collection('users').get(),
+          adminDb.collection('events').get(),
+          adminDb.collection('bookings').orderBy('createdAt', 'desc').limit(200).get(),
+          adminDb.collection('holds').orderBy('createdAt', 'desc').limit(200).get(),
+          adminDb.collection('auditLogs').orderBy('timestamp', 'desc').limit(40).get(),
+          adminDb.collection('payments').orderBy('createdAt', 'desc').limit(200).get(),
+        ]);
 
       const users = usersSnap.docs.map((d) => d.data());
       const events = eventsSnap.docs.map((d) => d.data());
       const bookings = bookingsSnap.docs.map((d) => d.data());
       const holds = holdsSnap.docs.map((d) => d.data());
       const recentAuditLogs = auditSnap.docs.map((d) => d.data());
+      const payments = paymentsSnap.docs.map((d) => d.data());
 
       let totalCapacity = 0;
       let activeHeldSeats = 0;
@@ -624,6 +803,13 @@ export async function dispatchRpc(
         }
       }
 
+      const totalRevenue = payments
+        .filter((p) => p.status === 'paid')
+        .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+      const refundedRevenue = payments
+        .filter((p) => p.status === 'refunded')
+        .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+
       return {
         metrics: {
           totalUsers: users.length,
@@ -638,6 +824,9 @@ export async function dispatchRpc(
           expiredHoldsCount: holds.filter((h) => h.status === 'expired').length,
           cancelledBookingsCount: bookings.filter((b) => b.status === 'cancelled').length,
           totalBookingsCount: bookings.length,
+          totalRevenue,
+          refundedRevenue,
+          paymentsCount: payments.length,
         },
         categoryDistribution: Array.from(categoryMap.values()),
         recentBookings: bookings.slice(0, 15),
@@ -648,6 +837,7 @@ export async function dispatchRpc(
           .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
           .slice(0, 15),
         recentAuditLogs,
+        recentPayments: payments.slice(0, 15),
         inventoryExceptions,
       };
     }
@@ -664,23 +854,34 @@ export async function dispatchRpc(
 
       let bookings: Array<Record<string, unknown>> = [];
       let activeHolds: Array<Record<string, unknown>> = [];
+      let payments: Array<Record<string, unknown>> = [];
 
       for (let i = 0; i < eventIds.length; i += 30) {
         const chunk = eventIds.slice(i, i + 30);
-        const [bSnap, hSnap] = await Promise.all([
+        const [bSnap, hSnap, pSnap] = await Promise.all([
           adminDb.collection('bookings').where('eventId', 'in', chunk).get(),
           adminDb
             .collection('holds')
             .where('eventId', 'in', chunk)
             .where('status', '==', 'active')
             .get(),
+          adminDb.collection('payments').where('eventId', 'in', chunk).get(),
         ]);
         bookings = bookings.concat(bSnap.docs.map((d) => d.data()));
         activeHolds = activeHolds.concat(hSnap.docs.map((d) => d.data()));
+        payments = payments.concat(pSnap.docs.map((d) => d.data()));
       }
 
       bookings.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
       activeHolds.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+      payments.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+
+      const grossRevenue = payments
+        .filter((p) => p.status === 'paid' || p.status === 'refunded')
+        .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+      const refundedAmount = payments
+        .filter((p) => p.status === 'refunded')
+        .reduce((s, p) => s + Number(p.amount ?? 0), 0);
 
       return {
         metrics: {
@@ -690,10 +891,14 @@ export async function dispatchRpc(
           activeHeldSeats: events.reduce((s, e) => s + Number(e.activeHeldSeats ?? 0), 0),
           confirmedSeats: events.reduce((s, e) => s + Number(e.confirmedSeats ?? 0), 0),
           availableSeats: events.reduce((s, e) => s + Number(e.availableSeats ?? 0), 0),
+          grossRevenue,
+          netRevenue: grossRevenue - refundedAmount,
+          refundedAmount,
         },
         events,
         recentBookings: bookings.slice(0, 50),
         activeHolds: activeHolds.slice(0, 50),
+        payments: payments.slice(0, 100),
       };
     }
 
@@ -713,6 +918,12 @@ export async function dispatchRpc(
       await requireRole(authHeader, ['admin']);
       const snap = await adminDb.collection('bookings').orderBy('createdAt', 'desc').limit(200).get();
       return { bookings: snap.docs.map((d) => d.data()) };
+    }
+
+    case 'getAdminPayments': {
+      await requireRole(authHeader, ['admin']);
+      const snap = await adminDb.collection('payments').orderBy('createdAt', 'desc').limit(200).get();
+      return { payments: snap.docs.map((d) => d.data()) };
     }
 
     case 'getAuditLogs': {
@@ -787,8 +998,49 @@ export async function dispatchRpc(
       return { notificationId, read: true };
     }
 
+    case 'chatAssistant': {
+      const parsed = z
+        .object({
+          message: z.string().trim().min(1).max(1500),
+          history: z
+            .array(
+              z.object({
+                role: z.enum(['user', 'assistant']),
+                content: z.string().max(1500),
+              })
+            )
+            .optional()
+            .default([]),
+          currentPath: z.string().max(200).optional(),
+        })
+        .safeParse(data);
+      if (!parsed.success) {
+        fail('invalid-argument', 'Please provide a valid chat message.');
+      }
+
+      let roleLabel: 'guest' | UserRole = 'guest';
+      let uid: string | null = null;
+      if (authHeader) {
+        try {
+          const ctx = await requireAuth(authHeader);
+          roleLabel = ctx.role;
+          uid = ctx.uid;
+        } catch {
+          roleLabel = 'guest';
+          uid = null;
+        }
+      }
+
+      return runGroqAssistant({
+        message: parsed.data.message,
+        history: parsed.data.history,
+        roleLabel,
+        uid,
+        currentPath: parsed.data.currentPath,
+      });
+    }
+
     default:
       fail('not-found', `Unknown RPC method: ${fnName}`);
   }
 }
-

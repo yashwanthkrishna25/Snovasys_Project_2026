@@ -4,6 +4,13 @@ import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { StatusBadge } from '@/components/ui/UIPrimitives';
 import type { SeaturaEvent } from '@/types/domain';
 
+export function formatSeatPrice(price?: number, currency = 'INR'): string {
+  const val = Number(price ?? 0);
+  if (val <= 0) return 'Free';
+  const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
+  return `${symbol}${val.toLocaleString()}`;
+}
+
 export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
   const available = Math.max(
     0,
@@ -11,7 +18,12 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
   );
   const fillPct =
     event.capacity > 0
-      ? Math.min(100, Math.round((((event.confirmedSeats ?? 0) + (event.activeHeldSeats ?? 0)) / event.capacity) * 100))
+      ? Math.min(
+          100,
+          Math.round(
+            (((event.confirmedSeats ?? 0) + (event.activeHeldSeats ?? 0)) / event.capacity) * 100
+          )
+        )
       : 0;
 
   return (
@@ -23,10 +35,13 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
           loading="lazy"
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-moss-950/70 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-moss-950/75 via-transparent to-transparent" />
         <div className="absolute left-3.5 top-3.5 flex items-center gap-2">
           <span className="rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold tracking-wide text-moss shadow-sm">
             {event.category}
+          </span>
+          <span className="rounded-full bg-moss-950/90 px-3 py-1 text-[11px] font-semibold text-white tabular-nums">
+            {formatSeatPrice(event.pricePerSeat, event.currency)}
           </span>
         </div>
         <div className="absolute right-3.5 top-3.5">
@@ -57,7 +72,9 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
         {/* Live utilization bar */}
         <div className="mt-4">
           <div className="mb-1.5 flex items-center justify-between text-[11px] text-stone-600 tabular-nums">
-            <span>Confirmed: {event.confirmedSeats} &bull; Held: {event.activeHeldSeats}</span>
+            <span>
+              Confirmed: {event.confirmedSeats} &bull; Held: {event.activeHeldSeats}
+            </span>
             <span>{fillPct}% reserved</span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
@@ -70,10 +87,7 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
 
         <div className="mt-5 flex items-center justify-between border-t border-stone-200 pt-4">
           <span className="text-xs text-stone-600 truncate pr-2">By {event.organizerName}</span>
-          <Link
-            to={`/events/${event.eventId}`}
-            className="btn-primary py-2 px-4 text-xs shrink-0"
-          >
+          <Link to={`/events/${event.eventId}`} className="btn-primary py-2 px-4 text-xs shrink-0">
             View Details
           </Link>
         </div>
@@ -81,4 +95,3 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
     </article>
   );
 };
-

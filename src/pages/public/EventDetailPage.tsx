@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Minus, Plus, ShieldCheck } from 'lucide-react';
+import { Minus, Plus, ShieldCheck, Sparkles } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
+import { formatSeatPrice } from '@/components/events/EventCard';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { EventArenaScene } from '@/components/three/EventArenaScene';
 import { ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
@@ -145,6 +146,19 @@ export const EventDetailPage: React.FC = () => {
             <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-stone-600">
               {event.description}
             </p>
+            {event.highlights && event.highlights.length > 0 && (
+              <div className="mt-5 flex flex-wrap gap-2 border-t border-stone-200 pt-4">
+                {event.highlights.map((h) => (
+                  <span
+                    key={h}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-moss"
+                  >
+                    <Sparkles size={12} className="text-coral" />
+                    {h}
+                  </span>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="card-editorial p-6 sm:p-8">
@@ -192,20 +206,37 @@ export const EventDetailPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-stone-50 p-3 text-center tabular-nums">
+            <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl bg-stone-50 p-3 text-center tabular-nums">
               <div>
-                <p className="text-xs text-stone-500">Capacity</p>
+                <p className="text-[11px] text-stone-500">Per Seat</p>
+                <p className="text-sm font-semibold text-moss">
+                  {formatSeatPrice(event.pricePerSeat, event.currency)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-stone-500">Capacity</p>
                 <p className="text-sm font-semibold text-moss">{event.capacity}</p>
               </div>
               <div>
-                <p className="text-xs text-stone-500">Active Holds</p>
+                <p className="text-[11px] text-stone-500">Held</p>
                 <p className="text-sm font-semibold text-status-warning">{event.activeHeldSeats}</p>
               </div>
               <div>
-                <p className="text-xs text-stone-500">Confirmed</p>
+                <p className="text-[11px] text-stone-500">Confirmed</p>
                 <p className="text-sm font-semibold text-status-success">{event.confirmedSeats}</p>
               </div>
             </div>
+
+            {isValidQty && Number(event.pricePerSeat ?? 0) > 0 && (
+              <div className="mt-4 flex items-center justify-between rounded-xl border border-coral-200 bg-coral-50 px-4 py-2.5 text-xs">
+                <span className="font-medium text-moss">
+                  Estimated Total ({parsedNumber} seat{parsedNumber > 1 ? 's' : ''})
+                </span>
+                <span className="font-bold text-coral-700 tabular-nums">
+                  {formatSeatPrice(parsedNumber * Number(event.pricePerSeat ?? 0), event.currency)}
+                </span>
+              </div>
+            )}
 
             <form onSubmit={handleHoldSubmit} noValidate className="mt-6 space-y-5">
               <div>

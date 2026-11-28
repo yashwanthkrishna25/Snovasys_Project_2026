@@ -12,7 +12,16 @@ const registerProfileSchema = z.object({
 
 const updateProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(80),
-  photoURL: z.string().trim().url().or(z.literal('')).nullable().optional(),
+  photoURL: z.string().trim().or(z.literal('')).nullable().optional(),
+  preferences: z
+    .object({
+      defaultCity: z.string().trim().max(60).optional(),
+      phone: z.string().trim().max(24).optional(),
+      organizationBio: z.string().trim().max(400).optional(),
+      emailNotifications: z.boolean().optional(),
+      holdReminders: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 const assignRoleSchema = z.object({
@@ -94,11 +103,14 @@ export const updateUserProfile = onCall(async (request) => {
   }
 
   const now = Date.now();
-  const updates = {
+  const updates: Record<string, unknown> = {
     displayName: parsed.data.displayName,
     photoURL: parsed.data.photoURL ? parsed.data.photoURL : null,
     updatedAt: now,
   };
+  if (parsed.data.preferences) {
+    updates.preferences = parsed.data.preferences;
+  }
 
   await db.collection('users').doc(ctx.uid).update(updates);
   const updated = (await db.collection('users').doc(ctx.uid).get()).data();

@@ -11,19 +11,22 @@ export const getAdminDashboard = onCall(async (request) => {
 
   await expireStaleHolds(undefined, 150);
 
-  const [usersSnap, eventsSnap, bookingsSnap, holdsSnap, auditSnap] = await Promise.all([
-    db.collection('users').get(),
-    db.collection('events').get(),
-    db.collection('bookings').orderBy('createdAt', 'desc').limit(200).get(),
-    db.collection('holds').orderBy('createdAt', 'desc').limit(200).get(),
-    db.collection('auditLogs').orderBy('timestamp', 'desc').limit(40).get(),
-  ]);
+  const [usersSnap, eventsSnap, bookingsSnap, holdsSnap, auditSnap, paymentsSnap] =
+    await Promise.all([
+      db.collection('users').get(),
+      db.collection('events').get(),
+      db.collection('bookings').orderBy('createdAt', 'desc').limit(200).get(),
+      db.collection('holds').orderBy('createdAt', 'desc').limit(200).get(),
+      db.collection('auditLogs').orderBy('timestamp', 'desc').limit(40).get(),
+      db.collection('payments').orderBy('createdAt', 'desc').limit(200).get(),
+    ]);
 
   const users = usersSnap.docs.map((d) => d.data());
   const events = eventsSnap.docs.map((d) => d.data());
   const bookings = bookingsSnap.docs.map((d) => d.data());
   const holds = holdsSnap.docs.map((d) => d.data());
   const recentAuditLogs = auditSnap.docs.map((d) => d.data());
+  const payments = paymentsSnap.docs.map((d) => d.data());
 
   let totalCapacity = 0;
   let activeHeldSeats = 0;
@@ -69,6 +72,13 @@ export const getAdminDashboard = onCall(async (request) => {
     }
   }
 
+  const totalRevenue = payments
+    .filter((p) => p.status === 'paid')
+    .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+  const refundedRevenue = payments
+    .filter((p) => p.status === 'refunded')
+    .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+
   return {
     metrics: {
       totalUsers: users.length,
@@ -82,6 +92,9 @@ export const getAdminDashboard = onCall(async (request) => {
       expiredHoldsCount: holds.filter((h) => h.status === 'expired').length,
       cancelledBookingsCount: bookings.filter((b) => b.status === 'cancelled').length,
       totalBookingsCount: bookings.length,
+      totalRevenue,
+      refundedRevenue,
+      paymentsCount: payments.length,
     },
     categoryDistribution: Array.from(categoryMap.values()),
     recentBookings: bookings.slice(0, 15),
@@ -92,6 +105,7 @@ export const getAdminDashboard = onCall(async (request) => {
       .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
       .slice(0, 15),
     recentAuditLogs,
+    recentPayments: payments.slice(0, 15),
     inventoryExceptions,
   };
 });
@@ -109,24 +123,35 @@ export const getOrganizerDashboard = onCall(async (request) => {
 
   let bookings: Array<Record<string, unknown>> = [];
   let activeHolds: Array<Record<string, unknown>> = [];
+  let payments: Array<Record<string, unknown>> = [];
 
   // Firestore 'in' supports up to 30 items per batch
   for (let i = 0; i < eventIds.length; i += 30) {
     const chunk = eventIds.slice(i, i + 30);
-    const [bSnap, hSnap] = await Promise.all([
+    const [bSnap, hSnap, pSnap] = await Promise.all([
       db.collection('bookings').where('eventId', 'in', chunk).get(),
       db
         .collection('holds')
         .where('eventId', 'in', chunk)
         .where('status', '==', 'active')
         .get(),
+      db.collection('payments').where('eventId', 'in', chunk).get(),
     ]);
     bookings = bookings.concat(bSnap.docs.map((d) => d.data()));
     activeHolds = activeHolds.concat(hSnap.docs.map((d) => d.data()));
+    payments = payments.concat(pSnap.docs.map((d) => d.data()));
   }
 
   bookings.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
   activeHolds.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+  payments.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+
+  const grossRevenue = payments
+    .filter((p) => p.status === 'paid' || p.status === 'refunded')
+    .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+  const refundedAmount = payments
+    .filter((p) => p.status === 'refunded')
+    .reduce((s, p) => s + Number(p.amount ?? 0), 0);
 
   return {
     metrics: {
@@ -136,10 +161,14 @@ export const getOrganizerDashboard = onCall(async (request) => {
       activeHeldSeats: events.reduce((s, e) => s + Number(e.activeHeldSeats ?? 0), 0),
       confirmedSeats: events.reduce((s, e) => s + Number(e.confirmedSeats ?? 0), 0),
       availableSeats: events.reduce((s, e) => s + Number(e.availableSeats ?? 0), 0),
+      grossRevenue,
+      netRevenue: grossRevenue - refundedAmount,
+      refundedAmount,
     },
     events,
     recentBookings: bookings.slice(0, 50),
     activeHolds: activeHolds.slice(0, 50),
+    payments: payments.slice(0, 100),
   };
 });
 
@@ -159,6 +188,62 @@ export const getAdminBookings = onCall(async (request) => {
   await requireRole(request, ['admin']);
   const snap = await db.collection('bookings').orderBy('createdAt', 'desc').limit(200).get();
   return { bookings: snap.docs.map((d) => d.data()) };
+});
+
+export const getAdminPayments = onCall(async (request) => {
+  await requireRole(request, ['admin']);
+  const snap = await db.collection('payments').orderBy('createdAt', 'desc').limit(200).get();
+  return { payments: snap.docs.map((d) => d.data()) };
+});
+
+export const chatAssistant = onCall(async (request) => {
+  const message = typeof request.data?.message === 'string' ? request.data.message.trim() : '';
+  if (!message) fail('invalid-argument', 'Message is required.');
+  const eventsSnap = await db
+    .collection('events')
+    .where('status', '==', 'published')
+    .orderBy('eventDate', 'asc')
+    .limit(12)
+    .get();
+  const eventsList = eventsSnap.docs.map((d) => {
+    const e = d.data();
+    return `${String(e.title)} (${String(e.city)}, ${Number(e.availableSeats ?? 0)} open)`;
+  });
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    return {
+      model: 'local-fallback',
+      reply: `SEATURA Assistant: ${eventsList.length} published event(s) currently live: ${eventsList.join('; ') || 'none yet'}.`,
+    };
+  }
+  const roleLabel = (request.auth?.token?.role as string) || (request.auth ? 'user' : 'guest');
+  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model: 'llama-3.3-70b-versatile',
+      messages: [
+        {
+          role: 'system',
+          content: `You are SEATURA Concierge for role=${roleLabel}. Live events: ${eventsList.join('; ')}`,
+        },
+        { role: 'user', content: message },
+      ],
+      temperature: 0.4,
+      max_tokens: 400,
+    }),
+  });
+  if (!res.ok) {
+    return { model: 'fallback', reply: `Live events: ${eventsList.join('; ')}` };
+  }
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+    model?: string;
+  };
+  return {
+    model: data.model || 'llama-3.3-70b-versatile',
+    reply: data.choices?.[0]?.message?.content?.trim() || 'How can I help with SEATURA?',
+  };
 });
 
 export const getAuditLogs = onCall(async (request) => {

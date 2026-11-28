@@ -18,3 +18,8 @@ export function generateBookingReference(): string {
   return `SEA-${timePart}-${random}`;
 }
 
+export function generateTransactionRef(): string {
+  const random = crypto.randomBytes(4).toString('hex').toUpperCase();
+  return `TXN-${Date.now().toString(36).toUpperCase()}-${random}`;
+}
+

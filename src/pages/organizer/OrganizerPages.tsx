@@ -2,10 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Upload } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
+import { formatSeatPrice } from '@/components/events/EventCard';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
+import { useAuth } from '@/contexts/AuthContext';
 import { eventFormSchema } from '@/schemas/validation';
+import { updateUserProfileApi } from '@/services/auth/authService';
 import { getOrganizerDashboardApi } from '@/services/booking/bookingService';
 import {
   archiveEventApi,
@@ -19,13 +23,16 @@ import {
   type EventCategory,
   type OrganizerDashboardData,
 } from '@/types/domain';
+import { compressImageFileToDataUrl } from '@/utils/imageUpload';
 
 const ORGANIZER_NAV: SidebarItem[] = [
   { to: '/organizer/dashboard', label: 'Overview', icon: 'dashboard', end: true },
   { to: '/organizer/events', label: 'My Events', icon: 'calendar' },
   { to: '/organizer/events/create', label: 'Create Event', icon: 'ticket' },
   { to: '/organizer/bookings', label: 'Bookings', icon: 'booking' },
+  { to: '/organizer/payments', label: 'Payments', icon: 'analytics' },
   { to: '/organizer/analytics', label: 'Analytics', icon: 'analytics' },
+  { to: '/organizer/settings', label: 'Settings', icon: 'settings' },
 ];
 
 export const OrganizerDashboardPage: React.FC = () => {
@@ -53,7 +60,7 @@ export const OrganizerDashboardPage: React.FC = () => {
   return (
     <DashboardShell
       title="Organizer Studio"
-      subtitle="Create limited-capacity experiences and monitor live reservation throughput."
+      subtitle="Create limited-capacity events, upload cover photos, and monitor ticket revenue."
       items={ORGANIZER_NAV}
     >
       {loading ? (
@@ -62,7 +69,7 @@ export const OrganizerDashboardPage: React.FC = () => {
         <ErrorBanner message={error || 'Unable to load organizer metrics.'} onRetry={load} />
       ) : (
         <div className="space-y-8">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Total Events', val: data.metrics.totalEvents },
               { label: 'Published Events', val: data.metrics.publishedEvents },
@@ -70,6 +77,8 @@ export const OrganizerDashboardPage: React.FC = () => {
               { label: 'Active Held Seats', val: data.metrics.activeHeldSeats },
               { label: 'Confirmed Seats', val: data.metrics.confirmedSeats },
               { label: 'Available Seats', val: data.metrics.availableSeats },
+              { label: 'Gross Revenue', val: formatSeatPrice(data.metrics.grossRevenue, 'INR') },
+              { label: 'Net Captured', val: formatSeatPrice(data.metrics.netRevenue, 'INR') },
             ].map((m) => (
               <div key={m.label} className="card-editorial p-5">
                 <p className="text-xs font-medium text-stone-600">{m.label}</p>
@@ -101,15 +110,19 @@ export const OrganizerDashboardPage: React.FC = () => {
                     <th className="px-4 py-3 font-semibold">Reference</th>
                     <th className="px-4 py-3 font-semibold">Event</th>
                     <th className="px-4 py-3 font-semibold">Seats</th>
+                    <th className="px-4 py-3 font-semibold">Amount</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-stone-200">
+                <tbody className="divide-y divide-stone-200 tabular-nums">
                   {data.recentBookings.slice(0, 10).map((b) => (
                     <tr key={b.bookingId}>
                       <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
                       <td className="px-4 py-3">{b.eventTitle}</td>
-                      <td className="px-4 py-3 tabular-nums">{b.seatCount}</td>
+                      <td className="px-4 py-3">{b.seatCount}</td>
+                      <td className="px-4 py-3 font-semibold">
+                        {formatSeatPrice(b.totalAmount, b.currency)}
+                      </td>
                       <td className="px-4 py-3">
                         <StatusBadge status={b.status} />
                       </td>
@@ -134,6 +147,7 @@ export const OrganizerEventsPage: React.FC = () => {
     try {
       setLoading(true);
       setData(await getOrganizerDashboardApi());
+      setError(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load events.');
     } finally {
@@ -148,7 +162,7 @@ export const OrganizerEventsPage: React.FC = () => {
   return (
     <DashboardShell
       title="Manage My Events"
-      subtitle="Publish, edit capacity safely, or archive owned events."
+      subtitle="Publish, edit capacity or pricing safely, or archive owned events."
       items={ORGANIZER_NAV}
     >
       <div className="mb-6 flex justify-end">
@@ -163,7 +177,7 @@ export const OrganizerEventsPage: React.FC = () => {
         <EmptyState
           icon="calendar"
           title="No events created yet"
-          description="Create your first limited-capacity event to start accepting reservations."
+          description="Create your first limited-capacity event with photo upload and ticket pricing."
           action={
             <Link to="/organizer/events/create" className="btn-coral">
               Create Event
@@ -176,7 +190,8 @@ export const OrganizerEventsPage: React.FC = () => {
             <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
               <tr>
                 <th className="px-4 py-3 font-semibold">Title</th>
-                <th className="px-4 py-3 font-semibold">Date</th>
+                <th className="px-4 py-3 font-semibold">City &amp; Date</th>
+                <th className="px-4 py-3 font-semibold">Price</th>
                 <th className="px-4 py-3 font-semibold">Capacity</th>
                 <th className="px-4 py-3 font-semibold">Held / Confirmed</th>
                 <th className="px-4 py-3 font-semibold">Available</th>
@@ -184,18 +199,21 @@ export const OrganizerEventsPage: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200">
+            <tbody className="divide-y divide-stone-200 tabular-nums">
               {data.events.map((ev) => (
                 <tr key={ev.eventId}>
                   <td className="px-4 py-3 font-medium text-moss">{ev.title}</td>
-                  <td className="px-4 py-3 tabular-nums">{ev.eventDate}</td>
-                  <td className="px-4 py-3 tabular-nums">{ev.capacity}</td>
-                  <td className="px-4 py-3 tabular-nums">
+                  <td className="px-4 py-3">
+                    {ev.city} &bull; {ev.eventDate}
+                  </td>
+                  <td className="px-4 py-3 font-semibold">
+                    {formatSeatPrice(ev.pricePerSeat, ev.currency)}
+                  </td>
+                  <td className="px-4 py-3">{ev.capacity}</td>
+                  <td className="px-4 py-3">
                     {ev.activeHeldSeats} / {ev.confirmedSeats}
                   </td>
-                  <td className="px-4 py-3 font-semibold text-coral tabular-nums">
-                    {ev.availableSeats}
-                  </td>
+                  <td className="px-4 py-3 font-semibold text-coral">{ev.availableSeats}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={ev.status} />
                   </td>
@@ -248,6 +266,7 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
   const navigate = useNavigate();
   const [loading, setLoading] = useState(mode === 'edit');
   const [serverError, setServerError] = useState<string | null>(null);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
 
   type FormValues = {
     title: string;
@@ -260,6 +279,9 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
     eventDate: string;
     startTime: string;
     endTime: string;
+    pricePerSeat: number;
+    currency: 'INR' | 'USD' | 'EUR';
+    highlightsText?: string;
     capacity: number;
     status: 'draft' | 'published';
   };
@@ -268,6 +290,8 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
     register,
     handleSubmit,
     reset,
+    setValue,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(eventFormSchema),
@@ -275,12 +299,17 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
       category: 'Music',
       status: 'published',
       capacity: 100,
+      pricePerSeat: 499,
+      currency: 'INR',
       startTime: '19:00',
       endTime: '22:00',
+      country: 'India',
       coverImage:
         'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
     },
   });
+
+  const coverPreview = watch('coverImage');
 
   useEffect(() => {
     if (mode !== 'edit' || !eventId) return;
@@ -297,6 +326,9 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
           eventDate: ev.eventDate,
           startTime: ev.startTime,
           endTime: ev.endTime,
+          pricePerSeat: ev.pricePerSeat ?? 499,
+          currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
+          highlightsText: (ev.highlights || []).join(', '),
           capacity: ev.capacity,
           status: ev.status === 'draft' ? 'draft' : 'published',
         });
@@ -305,19 +337,66 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
       .finally(() => setLoading(false));
   }, [mode, eventId, reset]);
 
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setServerError(null);
+    try {
+      setUploadStatus('Optimizing cover image…');
+      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.8);
+      setValue('coverImage', dataUrl, { shouldValidate: true });
+      setUploadStatus(`Uploaded ${file.name} (ready to save).`);
+    } catch (err: unknown) {
+      setUploadStatus(null);
+      setServerError(err instanceof Error ? err.message : 'Failed to process image.');
+    }
+  };
+
   const onSubmit = async (values: FormValues) => {
     setServerError(null);
+    const highlights = (values.highlightsText || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+
     try {
       if (mode === 'create') {
         await createEventApi({
-          ...values,
+          title: values.title,
+          description: values.description,
           category: values.category as EventCategory,
+          coverImage: values.coverImage,
+          venue: values.venue,
+          city: values.city,
+          country: values.country,
+          eventDate: values.eventDate,
+          startTime: values.startTime,
+          endTime: values.endTime,
+          pricePerSeat: Number(values.pricePerSeat),
+          currency: values.currency,
+          highlights,
+          capacity: Number(values.capacity),
+          status: values.status,
         });
       } else if (eventId) {
         await updateEventApi({
           eventId,
-          ...values,
+          title: values.title,
+          description: values.description,
           category: values.category as EventCategory,
+          coverImage: values.coverImage,
+          venue: values.venue,
+          city: values.city,
+          country: values.country,
+          eventDate: values.eventDate,
+          startTime: values.startTime,
+          endTime: values.endTime,
+          pricePerSeat: Number(values.pricePerSeat),
+          currency: values.currency,
+          highlights,
+          capacity: Number(values.capacity),
+          status: values.status,
         });
       }
       navigate('/organizer/events');
@@ -329,20 +408,29 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
   return (
     <DashboardShell
       title={mode === 'create' ? 'Create New Event' : 'Edit Event'}
-      subtitle="Capacity updates are validated transactionally against active holds and confirmed seats."
+      subtitle="Upload cover photography, configure seat capacity & pricing, and publish live."
       items={ORGANIZER_NAV}
     >
       {loading ? (
         <SeaturaLoader />
       ) : (
-        <form onSubmit={handleSubmit(onSubmit)} className="card-editorial max-w-3xl space-y-5 p-6 sm:p-8">
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="card-editorial max-w-3xl space-y-5 p-6 sm:p-8"
+        >
           {serverError && <ErrorBanner message={serverError} />}
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-moss">Event Title</label>
-              <input {...register('title')} className="input-editorial mt-1.5" placeholder="Symphony Under The Stars" />
-              {errors.title && <p className="mt-1 text-xs text-status-error">{errors.title.message}</p>}
+              <input
+                {...register('title')}
+                className="input-editorial mt-1.5"
+                placeholder="Hyderabad Indie Symphony Night"
+              />
+              {errors.title && (
+                <p className="mt-1 text-xs text-status-error">{errors.title.message}</p>
+              )}
             </div>
 
             <div className="sm:col-span-2">
@@ -351,7 +439,7 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
                 rows={4}
                 {...register('description')}
                 className="input-editorial mt-1.5"
-                placeholder="Describe the experience, lineup, and venue acoustics…"
+                placeholder="Describe the experience, lineup, acoustic design, and entry instructions…"
               />
               {errors.description && (
                 <p className="mt-1 text-xs text-status-error">{errors.description.message}</p>
@@ -371,10 +459,41 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
 
             <div>
               <label className="block text-xs font-medium text-moss">Fixed Seat Capacity</label>
-              <input type="number" min={1} step={1} {...register('capacity')} className="input-editorial mt-1.5 tabular-nums" />
+              <input
+                type="number"
+                min={1}
+                step={1}
+                {...register('capacity')}
+                className="input-editorial mt-1.5 tabular-nums"
+              />
               {errors.capacity && (
                 <p className="mt-1 text-xs text-status-error">{errors.capacity.message}</p>
               )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-moss">
+                Ticket Price per Seat (0 = Free)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                {...register('pricePerSeat')}
+                className="input-editorial mt-1.5 tabular-nums"
+              />
+              {errors.pricePerSeat && (
+                <p className="mt-1 text-xs text-status-error">{errors.pricePerSeat.message}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-moss">Currency</label>
+              <select {...register('currency')} className="input-editorial mt-1.5">
+                <option value="INR">INR (₹)</option>
+                <option value="USD">USD ($)</option>
+                <option value="EUR">EUR (€)</option>
+              </select>
             </div>
 
             <div>
@@ -398,26 +517,80 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
 
             <div>
               <label className="block text-xs font-medium text-moss">Venue</label>
-              <input {...register('venue')} className="input-editorial mt-1.5" placeholder="Grand Lyric Hall" />
-              {errors.venue && <p className="mt-1 text-xs text-status-error">{errors.venue.message}</p>}
+              <input
+                {...register('venue')}
+                className="input-editorial mt-1.5"
+                placeholder="Shilpakala Vedika"
+              />
+              {errors.venue && (
+                <p className="mt-1 text-xs text-status-error">{errors.venue.message}</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-moss">City</label>
-                <input {...register('city')} className="input-editorial mt-1.5" placeholder="Bengaluru" />
+                <input
+                  {...register('city')}
+                  className="input-editorial mt-1.5"
+                  placeholder="Hyderabad"
+                />
               </div>
               <div>
                 <label className="block text-xs font-medium text-moss">Country</label>
-                <input {...register('country')} className="input-editorial mt-1.5" placeholder="India" />
+                <input
+                  {...register('country')}
+                  className="input-editorial mt-1.5"
+                  placeholder="India"
+                />
               </div>
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-moss">Cover Image URL</label>
-              <input type="url" {...register('coverImage')} className="input-editorial mt-1.5" />
+              <label className="block text-xs font-medium text-moss">
+                Event Highlights (comma-separated, optional)
+              </label>
+              <input
+                {...register('highlightsText')}
+                className="input-editorial mt-1.5"
+                placeholder="Dolby Atmos Acoustic Hall, Instant QR Gate Pass, Free Parking"
+              />
+            </div>
+
+            {/* Cover Photo Upload + URL */}
+            <div className="sm:col-span-2 space-y-3 rounded-2xl border border-stone-200 bg-stone-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-moss">
+                  Event Cover Photo (Upload from Device or Paste URL)
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-moss px-3.5 py-1.5 text-xs font-medium text-white hover:bg-moss-800">
+                  <Upload size={13} />
+                  Upload Photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <input
+                type="text"
+                {...register('coverImage')}
+                className="input-editorial"
+                placeholder="https://... or uploaded image"
+              />
+              {uploadStatus && <p className="text-[11px] text-status-success">{uploadStatus}</p>}
               {errors.coverImage && (
-                <p className="mt-1 text-xs text-status-error">{errors.coverImage.message}</p>
+                <p className="text-xs text-status-error">{errors.coverImage.message}</p>
+              )}
+              {coverPreview && (
+                <img
+                  src={coverPreview}
+                  alt="Cover preview"
+                  className="h-44 w-full rounded-xl object-cover border border-stone-200"
+                />
               )}
             </div>
 
@@ -476,36 +649,135 @@ export const OrganizerBookingsPage: React.FC = () => {
       ) : error || !data ? (
         <ErrorBanner message={error || 'Unable to fetch bookings.'} onRetry={load} />
       ) : (
-        <div className="space-y-8">
-          <div className="card-editorial overflow-x-auto">
-            <div className="border-b border-stone-200 px-5 py-4">
-              <h2 className="font-serif text-lg font-semibold text-moss">Confirmed &amp; Cancelled Bookings</h2>
-            </div>
-            <table className="w-full text-left text-xs">
-              <thead className="bg-stone-50 text-stone-600">
-                <tr>
-                  <th className="px-4 py-3">Reference</th>
-                  <th className="px-4 py-3">Event</th>
-                  <th className="px-4 py-3">Seats</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Confirmed At</th>
+        <div className="card-editorial overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
+              <tr>
+                <th className="px-4 py-3">Reference</th>
+                <th className="px-4 py-3">Event</th>
+                <th className="px-4 py-3">Seats</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Confirmed At</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200 tabular-nums">
+              {data.recentBookings.map((b) => (
+                <tr key={b.bookingId}>
+                  <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
+                  <td className="px-4 py-3">{b.eventTitle}</td>
+                  <td className="px-4 py-3">{b.seatCount}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {formatSeatPrice(b.totalAmount, b.currency)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={b.status} />
+                  </td>
+                  <td className="px-4 py-3">{new Date(b.confirmedAt).toLocaleString()}</td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-200">
-                {data.recentBookings.map((b) => (
-                  <tr key={b.bookingId}>
-                    <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
-                    <td className="px-4 py-3">{b.eventTitle}</td>
-                    <td className="px-4 py-3 tabular-nums">{b.seatCount}</td>
-                    <td className="px-4 py-3">
-                      <StatusBadge status={b.status} />
-                    </td>
-                    <td className="px-4 py-3">{new Date(b.confirmedAt).toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </DashboardShell>
+  );
+};
+
+export const OrganizerPaymentsPage: React.FC = () => {
+  const [data, setData] = useState<OrganizerDashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setData(await getOrganizerDashboardApi());
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to fetch payments.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <DashboardShell
+      title="Organizer Payment Ledger"
+      subtitle="Track UPI QR, Card, and NetBanking payments and refunds across your events."
+      items={ORGANIZER_NAV}
+    >
+      {loading ? (
+        <SeaturaLoader />
+      ) : error || !data ? (
+        <ErrorBanner message={error || 'Unable to fetch payments.'} onRetry={load} />
+      ) : (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Gross Revenue</p>
+              <p className="mt-1 font-serif text-2xl font-semibold text-moss tabular-nums">
+                {formatSeatPrice(data.metrics.grossRevenue, 'INR')}
+              </p>
+            </div>
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Net Revenue</p>
+              <p className="mt-1 font-serif text-2xl font-semibold text-status-success tabular-nums">
+                {formatSeatPrice(data.metrics.netRevenue, 'INR')}
+              </p>
+            </div>
+            <div className="card-editorial p-5">
+              <p className="text-xs text-stone-600">Refunded</p>
+              <p className="mt-1 font-serif text-2xl font-semibold text-status-error tabular-nums">
+                {formatSeatPrice(data.metrics.refundedAmount, 'INR')}
+              </p>
+            </div>
           </div>
+
+          {data.payments.length === 0 ? (
+            <EmptyState
+              icon="booking"
+              title="No payments recorded yet"
+              description="Payments appear automatically whenever attendees confirm holds on your events."
+            />
+          ) : (
+            <div className="card-editorial overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
+                  <tr>
+                    <th className="px-4 py-3">Transaction Ref</th>
+                    <th className="px-4 py-3">Booking</th>
+                    <th className="px-4 py-3">Event</th>
+                    <th className="px-4 py-3">Buyer</th>
+                    <th className="px-4 py-3">Method</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-200 tabular-nums">
+                  {data.payments.map((p) => (
+                    <tr key={p.paymentId}>
+                      <td className="px-4 py-3 font-mono font-semibold">{p.transactionRef}</td>
+                      <td className="px-4 py-3 font-mono">{p.bookingReference}</td>
+                      <td className="px-4 py-3">{p.eventTitle}</td>
+                      <td className="px-4 py-3">{p.userEmail || p.userId}</td>
+                      <td className="px-4 py-3 uppercase">{p.method.replace('_', ' ')}</td>
+                      <td className="px-4 py-3 font-semibold">
+                        {formatSeatPrice(p.amount, p.currency)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={p.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </DashboardShell>
@@ -561,3 +833,88 @@ export const OrganizerAnalyticsPage: React.FC = () => {
   );
 };
 
+export const OrganizerSettingsPage: React.FC = () => {
+  const { profile, refreshProfile } = useAuth();
+  const [displayName, setDisplayName] = useState(profile?.displayName || '');
+  const [phone, setPhone] = useState(profile?.preferences?.phone || '');
+  const [defaultCity, setDefaultCity] = useState(profile?.preferences?.defaultCity || '');
+  const [organizationBio, setOrganizationBio] = useState(
+    profile?.preferences?.organizationBio || ''
+  );
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaved(false);
+    try {
+      await updateUserProfileApi({
+        displayName: displayName.trim() || profile?.displayName || 'Organizer',
+        preferences: {
+          phone,
+          defaultCity,
+          organizationBio,
+          emailNotifications: true,
+        },
+      });
+      await refreshProfile();
+      setSaved(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <DashboardShell
+      title="Organizer Studio Settings"
+      subtitle="Manage organizer identity, default city, and contact details."
+      items={ORGANIZER_NAV}
+    >
+      <form onSubmit={handleSave} className="card-editorial max-w-xl space-y-4 p-6">
+        <div>
+          <label className="block text-xs font-medium text-moss">Organizer / Brand Name</label>
+          <input
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            className="input-editorial mt-1.5"
+          />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-medium text-moss">Primary City</label>
+            <input
+              value={defaultCity}
+              onChange={(e) => setDefaultCity(e.target.value)}
+              placeholder="Hyderabad"
+              className="input-editorial mt-1.5"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-moss">Support Phone</label>
+            <input
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+              className="input-editorial mt-1.5"
+            />
+          </div>
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-moss">Organization Bio</label>
+          <textarea
+            rows={3}
+            value={organizationBio}
+            onChange={(e) => setOrganizationBio(e.target.value)}
+            className="input-editorial mt-1.5"
+            placeholder="Describe your venue or production collective…"
+          />
+        </div>
+        {saved && <p className="text-xs text-status-success">Organizer settings saved.</p>}
+        <button type="submit" disabled={saving} className="btn-coral">
+          {saving ? 'Saving…' : 'Save Settings'}
+        </button>
+      </form>
+    </DashboardShell>
+  );
+};

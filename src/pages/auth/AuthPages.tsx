@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Eye, EyeOff } from 'lucide-react';
 import { SeaturaLogo } from '@/components/branding/SeaturaLogo';
 import { ErrorBanner } from '@/components/ui/UIPrimitives';
 import { useAuth } from '@/contexts/AuthContext';
@@ -16,7 +17,6 @@ import {
   registerWithEmail,
   sendPasswordReset,
 } from '@/services/auth/authService';
-import { isGoogleAuthEnabled } from '@/services/firebase/config';
 
 type LoginForm = { email: string; password: string };
 type RegisterForm = {
@@ -27,11 +27,46 @@ type RegisterForm = {
 };
 type ForgotForm = { email: string };
 
+const GoogleButton: React.FC<{ label: string; onClick: () => void; disabled?: boolean }> = ({
+  label,
+  onClick,
+  disabled,
+}) => (
+  <button
+    type="button"
+    disabled={disabled}
+    onClick={onClick}
+    className="btn-secondary w-full py-3 text-xs font-semibold"
+  >
+    <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+      />
+    </svg>
+    <span>{label}</span>
+  </button>
+);
+
 export const LoginPage: React.FC = () => {
   const { user, role } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const {
     register,
@@ -66,10 +101,17 @@ export const LoginPage: React.FC = () => {
 
   const handleGoogle = async () => {
     setServerError(null);
+    setGoogleBusy(true);
     try {
       await loginWithGoogle();
     } catch (err: unknown) {
-      setServerError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setServerError(
+        err instanceof Error
+          ? err.message
+          : 'Google sign-in failed. Ensure Google provider is enabled in Firebase Authentication.'
+      );
+    } finally {
+      setGoogleBusy(false);
     }
   };
 
@@ -81,7 +123,7 @@ export const LoginPage: React.FC = () => {
         </div>
         <h1 className="text-center font-serif text-2xl font-semibold text-moss">Welcome Back</h1>
         <p className="mt-1 text-center text-xs text-stone-600">
-          Sign in to manage your holds, bookings, or events.
+          Sign in to manage your holds, QR payments, bookings, or events.
         </p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
@@ -111,14 +153,24 @@ export const LoginPage: React.FC = () => {
                 Forgot password?
               </Link>
             </div>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              {...register('password')}
-              className="input-editorial mt-1.5"
-              placeholder="••••••••"
-            />
+            <div className="relative mt-1.5">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                {...register('password')}
+                className="input-editorial pr-11"
+                placeholder="••••••••"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss"
+              >
+                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
             {errors.password && (
               <p className="mt-1 text-xs text-status-error">{errors.password.message}</p>
             )}
@@ -129,15 +181,17 @@ export const LoginPage: React.FC = () => {
           </button>
         </form>
 
-        {isGoogleAuthEnabled && (
-          <button
-            type="button"
-            onClick={handleGoogle}
-            className="btn-secondary mt-3 w-full py-3 text-xs"
-          >
-            Continue with Google
-          </button>
-        )}
+        <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-stone-500">
+          <span className="h-px flex-1 bg-stone-200" />
+          <span>or</span>
+          <span className="h-px flex-1 bg-stone-200" />
+        </div>
+
+        <GoogleButton
+          label={googleBusy ? 'Connecting Google…' : 'Continue with Google'}
+          onClick={handleGoogle}
+          disabled={googleBusy}
+        />
 
         <p className="mt-6 text-center text-xs text-stone-600">
           New to SEATURA?{' '}
@@ -153,6 +207,9 @@ export const LoginPage: React.FC = () => {
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [showPass, setShowPass] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const {
     register,
@@ -171,6 +228,23 @@ export const RegisterPage: React.FC = () => {
       navigate('/dashboard', { replace: true });
     } catch (err: unknown) {
       setServerError(err instanceof Error ? err.message : 'Registration failed.');
+    }
+  };
+
+  const handleGoogleSignup = async () => {
+    setServerError(null);
+    setGoogleBusy(true);
+    try {
+      await loginWithGoogle();
+      navigate('/dashboard', { replace: true });
+    } catch (err: unknown) {
+      setServerError(
+        err instanceof Error
+          ? err.message
+          : 'Google sign-up failed. Ensure Google provider is enabled in Firebase Authentication.'
+      );
+    } finally {
+      setGoogleBusy(false);
     }
   };
 
@@ -224,13 +298,23 @@ export const RegisterPage: React.FC = () => {
             <label htmlFor="reg-pass" className="block text-xs font-medium text-moss">
               Password
             </label>
-            <input
-              id="reg-pass"
-              type="password"
-              {...register('password')}
-              className="input-editorial mt-1.5"
-              placeholder="Min 8 chars, 1 uppercase, 1 number"
-            />
+            <div className="relative mt-1.5">
+              <input
+                id="reg-pass"
+                type={showPass ? 'text' : 'password'}
+                {...register('password')}
+                className="input-editorial pr-11"
+                placeholder="Min 8 chars, 1 uppercase, 1 number"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPass((p) => !p)}
+                aria-label={showPass ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss"
+              >
+                {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
             {errors.password && (
               <p className="mt-1 text-xs text-status-error">{errors.password.message}</p>
             )}
@@ -240,13 +324,23 @@ export const RegisterPage: React.FC = () => {
             <label htmlFor="reg-confirm" className="block text-xs font-medium text-moss">
               Confirm Password
             </label>
-            <input
-              id="reg-confirm"
-              type="password"
-              {...register('confirmPassword')}
-              className="input-editorial mt-1.5"
-              placeholder="Repeat password"
-            />
+            <div className="relative mt-1.5">
+              <input
+                id="reg-confirm"
+                type={showConfirm ? 'text' : 'password'}
+                {...register('confirmPassword')}
+                className="input-editorial pr-11"
+                placeholder="Repeat password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((p) => !p)}
+                aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss"
+              >
+                {showConfirm ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
+            </div>
             {errors.confirmPassword && (
               <p className="mt-1 text-xs text-status-error">{errors.confirmPassword.message}</p>
             )}
@@ -256,6 +350,18 @@ export const RegisterPage: React.FC = () => {
             {isSubmitting ? 'Creating account…' : 'Create Account'}
           </button>
         </form>
+
+        <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-stone-500">
+          <span className="h-px flex-1 bg-stone-200" />
+          <span>or</span>
+          <span className="h-px flex-1 bg-stone-200" />
+        </div>
+
+        <GoogleButton
+          label={googleBusy ? 'Connecting Google…' : 'Sign up with Google'}
+          onClick={handleGoogleSignup}
+          disabled={googleBusy}
+        />
 
         <p className="mt-6 text-center text-xs text-stone-600">
           Already have an account?{' '}
@@ -331,4 +437,3 @@ export const ForgotPasswordPage: React.FC = () => {
     </div>
   );
 };
-

@@ -34,7 +34,9 @@ SEATURA supports two production deployment topologies:
    - `VITE_FIREBASE_APP_ID`
    - `VITE_USE_FIREBASE_EMULATORS=false`
    - `VITE_API_TRANSPORT=vercel`
+   - `VITE_ENABLE_GOOGLE_AUTH=true` *(enable Google in Firebase Console → Authentication → Sign-in method if using Google sign-in)*
    - `FIREBASE_SERVICE_ACCOUNT_JSON` → paste the single-line JSON contents of your downloaded Service Account key *(server-only; do NOT prefix with `VITE_`)*.
+   - `GROQ_API_KEY` → paste your Groq API key (`gsk_...`) *(server-only; do NOT prefix with `VITE_` so it stays strictly private on the backend)*.
 4. Click **Deploy**. Vercel builds `dist/` and deploys `api/rpc/[fn].ts` + `api/cron/expire-holds.ts` (only 2 Serverless Functions, well within Vercel Hobby's 12-function limit).
 5. **Authorize Vercel Domain in Firebase Auth:**
    - Copy your deployed Vercel URL (e.g. `https://seatura-event-booking.vercel.app`).

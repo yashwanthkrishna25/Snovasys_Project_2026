@@ -3,6 +3,7 @@ import {
   buildRequestFingerprint,
   deriveIdempotencyDocId,
   generateBookingReference,
+  generateTransactionRef,
   sha256Hex,
 } from '../utils/crypto';
 import { fail, isContentionError } from '../utils/errors';
@@ -211,6 +212,8 @@ export async function createHoldTx(params: {
     const expiresAt = now + HOLD_TTL_MS;
     const newActiveHeldSeats = activeHeldSeats + seatCount;
     const newAvailableSeats = computeAvailableSeats(capacity, newActiveHeldSeats, confirmedSeats);
+    const pricePerSeat = Number(event.pricePerSeat ?? 0);
+    const currency = String(event.currency ?? 'INR');
 
     assertInventoryInvariant(capacity, newActiveHeldSeats, confirmedSeats);
 
@@ -222,6 +225,9 @@ export async function createHoldTx(params: {
       eventVenue: `${String(event.venue ?? '')}, ${String(event.city ?? '')}`,
       userId,
       seatCount,
+      pricePerSeat,
+      totalAmount: pricePerSeat * seatCount,
+      currency,
       status: 'active',
       createdAt: now,
       expiresAt,
@@ -244,10 +250,14 @@ export async function createHoldTx(params: {
 
 export async function confirmHoldTx(params: {
   userId: string;
+  userEmail?: string;
   holdId: string;
   idempotencyKey: string;
+  paymentMethod?: 'upi_qr' | 'card' | 'netbanking' | 'wallet' | 'free';
+  cardLast4?: string | null;
+  upiId?: string | null;
 }): Promise<{ booking: Record<string, unknown>; idempotentReplay: boolean }> {
-  const { userId, holdId } = params;
+  const { userId, userEmail = '', holdId, paymentMethod, cardLast4, upiId } = params;
   const idempotencyKey = typeof params.idempotencyKey === 'string' ? params.idempotencyKey.trim() : '';
 
   if (!holdId || typeof holdId !== 'string') {
@@ -262,7 +272,9 @@ export async function confirmHoldTx(params: {
   const requestFingerprint = buildRequestFingerprint(holdId, userId);
 
   const bookingRef = db.collection('bookings').doc();
+  const paymentRef = db.collection('payments').doc();
   const bookingReference = generateBookingReference();
+  const transactionRef = generateTransactionRef();
 
   let expiredHoldDetected = false;
 
@@ -331,6 +343,12 @@ export async function confirmHoldTx(params: {
 
       assertInventoryInvariant(capacity, newActiveHeldSeats, newConfirmedSeats);
 
+      const unitPrice = Number(event.pricePerSeat ?? hold.pricePerSeat ?? 0);
+      const totalAmount = unitPrice * seatCount;
+      const currency = String(event.currency ?? hold.currency ?? 'INR');
+      const resolvedMethod = totalAmount <= 0 ? 'free' : (paymentMethod ?? 'upi_qr');
+      const resolvedPaymentStatus = totalAmount <= 0 ? 'free' : 'paid';
+
       const bookingDoc = {
         bookingId: bookingRef.id,
         eventId: String(hold.eventId),
@@ -342,6 +360,13 @@ export async function confirmHoldTx(params: {
         userId,
         holdId,
         seatCount,
+        pricePerSeat: unitPrice,
+        totalAmount,
+        currency,
+        paymentId: paymentRef.id,
+        paymentMethod: resolvedMethod,
+        paymentStatus: resolvedPaymentStatus,
+        transactionRef,
         status: 'confirmed',
         idempotencyKeyHash: keyHash,
         createdAt: now,
@@ -350,7 +375,31 @@ export async function confirmHoldTx(params: {
         bookingReference,
       };
 
+      const paymentDoc = {
+        paymentId: paymentRef.id,
+        bookingId: bookingRef.id,
+        bookingReference,
+        holdId,
+        eventId: String(hold.eventId),
+        eventTitle: String(event.title ?? hold.eventTitle ?? ''),
+        organizerId: String(event.organizerId ?? ''),
+        userId,
+        userEmail,
+        seatCount,
+        unitPrice,
+        amount: totalAmount,
+        currency,
+        method: resolvedMethod,
+        cardLast4: cardLast4 ?? null,
+        upiId: upiId ?? null,
+        transactionRef,
+        status: resolvedPaymentStatus,
+        createdAt: now,
+        refundedAt: null,
+      };
+
       tx.set(bookingRef, bookingDoc);
+      tx.set(paymentRef, paymentDoc);
       tx.update(holdRef, {
         status: 'confirmed',
         confirmedAt: now,
@@ -486,12 +535,26 @@ export async function cancelBookingTx(params: {
 
     const eventRef = db.collection('events').doc(String(booking.eventId));
     const eventSnap = await tx.get(eventRef);
+    const paymentId = typeof booking.paymentId === 'string' ? booking.paymentId : '';
+    const paymentSnap = paymentId
+      ? await tx.get(db.collection('payments').doc(paymentId))
+      : null;
     const now = Date.now();
+    const nextPaymentStatus =
+      Number(booking.totalAmount ?? 0) > 0 ? 'refunded' : (booking.paymentStatus ?? 'free');
 
     tx.update(bookingRef, {
       status: 'cancelled',
+      paymentStatus: nextPaymentStatus,
       cancelledAt: now,
     });
+
+    if (paymentSnap?.exists) {
+      tx.update(paymentSnap.ref, {
+        status: nextPaymentStatus,
+        refundedAt: now,
+      });
+    }
 
     if (eventSnap.exists) {
       const event = eventSnap.data()!;

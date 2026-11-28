@@ -8,8 +8,8 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { callCloudFunction, firebaseAuth, isGoogleAuthEnabled } from '@/services/firebase/config';
-import type { UserProfile } from '@/types/domain';
+import { callCloudFunction, firebaseAuth } from '@/services/firebase/config';
+import type { UserPreferences, UserProfile } from '@/types/domain';
 
 function requireFirebaseAuth() {
   if (!firebaseAuth) {
@@ -50,9 +50,6 @@ export async function loginWithEmail(email: string, password: string): Promise<v
 }
 
 export async function loginWithGoogle(): Promise<UserProfile> {
-  if (!isGoogleAuthEnabled) {
-    throw new Error('Google sign-in is not enabled in this environment.');
-  }
   const auth = requireFirebaseAuth();
   const provider = new GoogleAuthProvider();
   const cred = await signInWithPopup(auth, provider);
@@ -93,16 +90,19 @@ export async function fetchUserProfile(): Promise<UserProfile> {
 export async function updateUserProfileApi(params: {
   displayName: string;
   photoURL?: string;
+  preferences?: UserPreferences;
 }): Promise<UserProfile> {
   const auth = requireFirebaseAuth();
   if (auth.currentUser) {
+    const safeAuthPhoto =
+      params.photoURL && !params.photoURL.startsWith('data:') ? params.photoURL : null;
     await updateProfile(auth.currentUser, {
       displayName: params.displayName,
-      photoURL: params.photoURL || null,
+      photoURL: safeAuthPhoto,
     });
   }
   const { profile } = await callCloudFunction<
-    { displayName: string; photoURL?: string },
+    { displayName: string; photoURL?: string; preferences?: UserPreferences },
     { profile: UserProfile }
   >('updateUserProfile', params);
   return profile;

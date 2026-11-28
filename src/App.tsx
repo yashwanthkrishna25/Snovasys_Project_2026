@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
+import { SeaturaChatbot } from '@/components/chat/SeaturaChatbot';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthProvider } from '@/contexts/AuthContext';
 
@@ -50,6 +51,9 @@ const MyHoldsPage = lazy(() =>
 const MyBookingsPage = lazy(() =>
   import('@/pages/user/UserPages').then((m) => ({ default: m.MyBookingsPage }))
 );
+const MyPaymentsPage = lazy(() =>
+  import('@/pages/user/UserPages').then((m) => ({ default: m.MyPaymentsPage }))
+);
 const BookingDetailPage = lazy(() =>
   import('@/pages/user/UserPages').then((m) => ({ default: m.BookingDetailPage }))
 );
@@ -72,8 +76,14 @@ const EventFormPage = lazy(() =>
 const OrganizerBookingsPage = lazy(() =>
   import('@/pages/organizer/OrganizerPages').then((m) => ({ default: m.OrganizerBookingsPage }))
 );
+const OrganizerPaymentsPage = lazy(() =>
+  import('@/pages/organizer/OrganizerPages').then((m) => ({ default: m.OrganizerPaymentsPage }))
+);
 const OrganizerAnalyticsPage = lazy(() =>
   import('@/pages/organizer/OrganizerPages').then((m) => ({ default: m.OrganizerAnalyticsPage }))
+);
+const OrganizerSettingsPage = lazy(() =>
+  import('@/pages/organizer/OrganizerPages').then((m) => ({ default: m.OrganizerSettingsPage }))
 );
 
 const AdminDashboardPage = lazy(() =>
@@ -87,6 +97,9 @@ const AdminEventsPage = lazy(() =>
 );
 const AdminBookingsPage = lazy(() =>
   import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminBookingsPage }))
+);
+const AdminPaymentsPage = lazy(() =>
+  import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminPaymentsPage }))
 );
 const AdminInventoryPage = lazy(() =>
   import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminInventoryPage }))
@@ -145,6 +158,14 @@ export const App: React.FC = () => {
               element={
                 <ProtectedRoute>
                   <MyBookingsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/my-payments"
+              element={
+                <ProtectedRoute>
+                  <MyPaymentsPage />
                 </ProtectedRoute>
               }
             />
@@ -215,10 +236,26 @@ export const App: React.FC = () => {
               }
             />
             <Route
+              path="/organizer/payments"
+              element={
+                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                  <OrganizerPaymentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/organizer/analytics"
               element={
                 <ProtectedRoute allowedRoles={['organizer', 'admin']}>
                   <OrganizerAnalyticsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/organizer/settings"
+              element={
+                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                  <OrganizerSettingsPage />
                 </ProtectedRoute>
               }
             />
@@ -257,6 +294,14 @@ export const App: React.FC = () => {
               }
             />
             <Route
+              path="/admin/payments"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPaymentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/admin/inventory"
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
@@ -282,6 +327,7 @@ export const App: React.FC = () => {
             />
             <Route path="*" element={<AppLayout><NotFoundPage /></AppLayout>} />
           </Routes>
+          <SeaturaChatbot />
         </Suspense>
       </BrowserRouter>
     </AuthProvider>

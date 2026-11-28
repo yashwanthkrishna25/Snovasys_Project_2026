@@ -151,22 +151,47 @@ describe('SEATURA Concurrency, Idempotency, Expiration & Authorization Suite', (
     expect(hold1.seatCount).toBe(2);
     expect(hold1.expiresAt - hold1.createdAt).toBe(120_000);
 
-    // Confirm hold with idempotency key
+    // Confirm hold with idempotency key and UPI QR payment
     const idemKey = `idem-confirm-${Date.now()}-key1`;
     const firstConfirm = await userA.call<
       unknown,
-      { booking: { bookingId: string; bookingReference: string }; idempotentReplay: boolean }
-    >('confirmHold', { holdId: hold1.holdId, idempotencyKey: idemKey });
+      {
+        booking: {
+          bookingId: string;
+          bookingReference: string;
+          paymentId: string;
+          paymentStatus: string;
+          transactionRef: string;
+        };
+        idempotentReplay: boolean;
+      }
+    >('confirmHold', {
+      holdId: hold1.holdId,
+      idempotencyKey: idemKey,
+      paymentMethod: 'upi_qr',
+      upiId: 'test@upi',
+    });
     expect(firstConfirm.idempotentReplay).toBe(false);
+    expect(firstConfirm.booking.paymentId).toBeTruthy();
 
-    // Retry with same idempotency key returns exact original booking
+    // Retry with same idempotency key returns exact original booking & payment
     const retryConfirm = await userA.call<
       unknown,
-      { booking: { bookingId: string; bookingReference: string }; idempotentReplay: boolean }
+      {
+        booking: {
+          bookingId: string;
+          bookingReference: string;
+          paymentId: string;
+          transactionRef: string;
+        };
+        idempotentReplay: boolean;
+      }
     >('confirmHold', { holdId: hold1.holdId, idempotencyKey: idemKey });
     expect(retryConfirm.idempotentReplay).toBe(true);
     expect(retryConfirm.booking.bookingId).toBe(firstConfirm.booking.bookingId);
     expect(retryConfirm.booking.bookingReference).toBe(firstConfirm.booking.bookingReference);
+    expect(retryConfirm.booking.paymentId).toBe(firstConfirm.booking.paymentId);
+    expect(retryConfirm.booking.transactionRef).toBe(firstConfirm.booking.transactionRef);
 
     // Second hold: test reusing the SAME key with a DIFFERENT holdId -> must reject
     const { hold: hold2 } = await userA.call<unknown, { hold: { holdId: string } }>('createHold', {

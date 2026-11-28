@@ -14,22 +14,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    // Users collection: users may read their own profile and edit displayName/photoURL only.
-    // Role, status, emailVerified, uid, and createdAt are strictly server-managed.
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow create: if false; // Created exclusively by registerUserProfile Cloud Function
+      allow create: if false;
       allow update: if isOwner(userId)
         && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['displayName', 'photoURL', 'updatedAt'])
+            .hasOnly(['displayName', 'photoURL', 'preferences', 'updatedAt'])
         && request.resource.data.uid == resource.data.uid
         && request.resource.data.role == resource.data.role
         && request.resource.data.status == resource.data.status;
       allow delete: if false;
     }
 
-    // Events collection: published events are readable by anyone; drafts/archived only by organizer or admin.
-    // All writes (including inventory counters) are restricted to Cloud Functions Admin SDK.
     match /events/{eventId} {
       allow read: if resource.data.status == 'published'
         || (isSignedIn() && resource.data.organizerId == request.auth.uid)
@@ -37,40 +33,38 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Holds collection: private to the hold owner or admin. Writes strictly via Cloud Functions.
     match /holds/{holdId} {
       allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
       allow create, update, delete: if false;
     }
 
-    // Bookings collection: private to the booking owner or admin. Writes strictly via Cloud Functions.
     match /bookings/{bookingId} {
       allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
       allow create, update, delete: if false;
     }
 
-    // Idempotency records: backend-only. Never exposed to clients.
+    match /payments/{paymentId} {
+      allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create, update, delete: if false;
+    }
+
     match /idempotencyKeys/{docId} {
       allow read, write: if false;
     }
 
-    // Audit logs: readable by admins only, written strictly by Cloud Functions.
     match /auditLogs/{logId} {
       allow read: if isAdmin();
       allow write: if false;
     }
 
-    // Notifications: readable by owner or admin, written by Cloud Functions.
     match /notifications/{notificationId} {
       allow read: if (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
       allow create, update, delete: if false;
     }
 
-    // System settings: readable by admins, written strictly by Cloud Functions.
     match /systemSettings/{settingKey} {
       allow read: if isAdmin();
       allow write: if false;
     }
   }
 }
-

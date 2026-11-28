@@ -87,6 +87,13 @@ describe('Firestore Security Rules', () => {
         seatCount: 2,
         status: 'confirmed',
       });
+      await setDoc(doc(db, 'payments', 'payB'), {
+        paymentId: 'payB',
+        bookingId: 'bookB',
+        userId: 'userB',
+        amount: 998,
+        status: 'paid',
+      });
       await setDoc(doc(db, 'idempotencyKeys', 'idem1'), {
         idempotencyDocumentId: 'idem1',
         userId: 'userB',
@@ -119,13 +126,17 @@ describe('Firestore Security Rules', () => {
     await assertFails(
       setDoc(doc(userADb, 'bookings', 'fakeBook'), { userId: 'userA', seatCount: 1 })
     );
+    await assertFails(
+      setDoc(doc(userADb, 'payments', 'fakePay'), { userId: 'userA', amount: 0 })
+    );
     await assertFails(getDoc(doc(userADb, 'idempotencyKeys', 'idem1')));
   });
 
-  it('prevents IDOR reads across users for holds, bookings, and profiles', async () => {
+  it('prevents IDOR reads across users for holds, bookings, payments, and profiles', async () => {
     const userADb = testEnv.authenticatedContext('userA', { role: 'user' }).firestore();
     await assertFails(getDoc(doc(userADb, 'holds', 'holdB')));
     await assertFails(getDoc(doc(userADb, 'bookings', 'bookB')));
+    await assertFails(getDoc(doc(userADb, 'payments', 'payB')));
     await assertFails(getDoc(doc(userADb, 'users', 'userB')));
     await assertSucceeds(getDoc(doc(userADb, 'users', 'userA')));
   });

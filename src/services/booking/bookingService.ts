@@ -18,6 +18,8 @@ import type {
   InventoryReconciliationRow,
   NotificationItem,
   OrganizerDashboardData,
+  PaymentMethod,
+  PaymentRecord,
   SeatHold,
   SeaturaEvent,
   UserProfile,
@@ -31,14 +33,29 @@ export async function createHoldApi(
 }
 
 export async function confirmHoldApi(
-  holdId: string
+  holdId: string,
+  paymentOptions?: {
+    paymentMethod?: PaymentMethod;
+    cardLast4?: string | null;
+    upiId?: string | null;
+  }
 ): Promise<{ booking: Booking; idempotentReplay: boolean }> {
   const idempotencyKey = getOrCreateConfirmationIdempotencyKey(holdId);
   try {
     const res = await callCloudFunction<
-      { holdId: string; idempotencyKey: string },
+      {
+        holdId: string;
+        idempotencyKey: string;
+        paymentMethod?: PaymentMethod;
+        cardLast4?: string | null;
+        upiId?: string | null;
+      },
       { booking: Booking; idempotentReplay: boolean }
-    >('confirmHold', { holdId, idempotencyKey });
+    >('confirmHold', {
+      holdId,
+      idempotencyKey,
+      ...paymentOptions,
+    });
     clearConfirmationIdempotencyKey(holdId);
     return res;
   } catch (err: unknown) {
@@ -72,6 +89,28 @@ export async function getMyBookingsApi(): Promise<Booking[]> {
     'getMyBookings'
   );
   return bookings;
+}
+
+export async function getMyPaymentsApi(): Promise<PaymentRecord[]> {
+  const { payments } = await callCloudFunction<undefined, { payments: PaymentRecord[] }>(
+    'getMyPayments'
+  );
+  return payments;
+}
+
+export async function getAdminPaymentsApi(): Promise<PaymentRecord[]> {
+  const { payments } = await callCloudFunction<undefined, { payments: PaymentRecord[] }>(
+    'getAdminPayments'
+  );
+  return payments;
+}
+
+export async function chatAssistantApi(payload: {
+  message: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  currentPath?: string;
+}): Promise<{ reply: string; model: string }> {
+  return callCloudFunction('chatAssistant', payload);
 }
 
 export async function getMyHoldsApi(): Promise<{ holds: SeatHold[]; serverTime: number }> {

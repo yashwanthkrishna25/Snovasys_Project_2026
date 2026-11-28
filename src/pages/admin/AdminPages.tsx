@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
-import { ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
+import { formatSeatPrice } from '@/components/events/EventCard';
+import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import {
   assignOrganizerRoleApi,
   cancelBookingApi,
   getAdminBookingsApi,
   getAdminDashboardApi,
   getAdminEventsApi,
+  getAdminPaymentsApi,
   getAdminUsersApi,
   getAuditLogsApi,
   getSystemSettingsApi,
@@ -21,15 +24,17 @@ import type {
   AuditLog,
   Booking,
   InventoryReconciliationRow,
+  PaymentRecord,
   SeaturaEvent,
   UserProfile,
 } from '@/types/domain';
 
 const ADMIN_NAV: SidebarItem[] = [
   { to: '/admin/dashboard', label: 'Overview', icon: 'dashboard', end: true },
-  { to: '/admin/users', label: 'Users', icon: 'users' },
-  { to: '/admin/events', label: 'Events', icon: 'calendar' },
-  { to: '/admin/bookings', label: 'Bookings', icon: 'ticket' },
+  { to: '/admin/users', label: 'Users & Roles', icon: 'users' },
+  { to: '/admin/events', label: 'All Events', icon: 'calendar' },
+  { to: '/admin/bookings', label: 'All Bookings', icon: 'ticket' },
+  { to: '/admin/payments', label: 'Payments', icon: 'booking' },
   { to: '/admin/inventory', label: 'Inventory', icon: 'analytics' },
   { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'booking' },
   { to: '/admin/settings', label: 'Settings', icon: 'settings' },
@@ -58,8 +63,8 @@ export const AdminDashboardPage: React.FC = () => {
 
   return (
     <DashboardShell
-      title="Administration Overview"
-      subtitle="Platform-wide telemetry, inventory health, and recent audit activity."
+      title="Administration Control Center"
+      subtitle="Full platform authority: users, organizers, events, payments, inventory reconciliation, and audit logs."
       darkSidebar
       items={ADMIN_NAV}
     >
@@ -78,7 +83,7 @@ export const AdminDashboardPage: React.FC = () => {
               { label: 'Active Held Seats', val: data.metrics.activeHeldSeats },
               { label: 'Confirmed Seats', val: data.metrics.confirmedSeats },
               { label: 'Available Seats', val: data.metrics.availableSeats },
-              { label: 'Expired Holds', val: data.metrics.expiredHoldsCount },
+              { label: 'Gross Paid Volume', val: formatSeatPrice(data.metrics.totalRevenue, 'INR') },
             ].map((kpi) => (
               <div key={kpi.label} className="card-editorial p-5">
                 <p className="text-xs font-medium text-stone-600">{kpi.label}</p>
@@ -95,7 +100,6 @@ export const AdminDashboardPage: React.FC = () => {
             />
           )}
 
-          {/* Category distribution chart */}
           <div className="grid gap-6 lg:grid-cols-2">
             <div className="card-editorial p-6">
               <h2 className="font-serif text-xl font-semibold text-moss">Category Distribution</h2>
@@ -121,21 +125,33 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
 
             <div className="card-editorial p-6">
-              <h2 className="font-serif text-xl font-semibold text-moss">Recent Audit Activity</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="font-serif text-xl font-semibold text-moss">Recent Payments</h2>
+                <Link to="/admin/payments" className="text-xs font-medium text-coral hover:underline">
+                  View all
+                </Link>
+              </div>
               <div className="mt-4 divide-y divide-stone-200 text-xs">
-                {data.recentAuditLogs.slice(0, 6).map((log) => (
-                  <div key={log.logId} className="flex items-center justify-between py-2.5">
-                    <div>
-                      <p className="font-semibold text-moss">{log.action}</p>
-                      <p className="text-stone-500">
-                        {log.resourceType}: {log.resourceId}
-                      </p>
+                {data.recentPayments.length === 0 ? (
+                  <p className="py-4 text-stone-500">No payment records yet.</p>
+                ) : (
+                  data.recentPayments.slice(0, 6).map((p) => (
+                    <div key={p.paymentId} className="flex items-center justify-between py-2.5">
+                      <div>
+                        <p className="font-mono font-semibold text-moss">{p.transactionRef}</p>
+                        <p className="text-stone-500">
+                          {p.eventTitle} &bull; {p.method.toUpperCase()}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold text-moss tabular-nums">
+                          {formatSeatPrice(p.amount, p.currency)}
+                        </p>
+                        <StatusBadge status={p.status} />
+                      </div>
                     </div>
-                    <span className="text-stone-500">
-                      {new Date(log.timestamp).toLocaleTimeString()}
-                    </span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -155,6 +171,7 @@ export const AdminUsersPage: React.FC = () => {
     try {
       setLoading(true);
       setUsers(await getAdminUsersApi());
+      setError(null);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load users.');
     } finally {
@@ -289,7 +306,17 @@ export const AdminEventsPage: React.FC = () => {
   }, [load]);
 
   return (
-    <DashboardShell title="All Platform Events" darkSidebar items={ADMIN_NAV}>
+    <DashboardShell
+      title="All Platform Events"
+      subtitle="Create, edit, publish, unpublish, or archive any event across the platform."
+      darkSidebar
+      items={ADMIN_NAV}
+    >
+      <div className="mb-5 flex justify-end">
+        <Link to="/organizer/events/create" className="btn-coral text-xs">
+          + Create Event as Admin
+        </Link>
+      </div>
       {error && <ErrorBanner message={error} onRetry={load} />}
       {loading ? (
         <SeaturaLoader />
@@ -299,24 +326,34 @@ export const AdminEventsPage: React.FC = () => {
             <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
               <tr>
                 <th className="px-4 py-3">Title</th>
-                <th className="px-4 py-3">Organizer</th>
+                <th className="px-4 py-3">City</th>
+                <th className="px-4 py-3">Price</th>
                 <th className="px-4 py-3">Capacity</th>
                 <th className="px-4 py-3">Available</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Controls</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200">
+            <tbody className="divide-y divide-stone-200 tabular-nums">
               {events.map((ev) => (
                 <tr key={ev.eventId}>
                   <td className="px-4 py-3 font-medium text-moss">{ev.title}</td>
-                  <td className="px-4 py-3">{ev.organizerName}</td>
-                  <td className="px-4 py-3 tabular-nums">{ev.capacity}</td>
-                  <td className="px-4 py-3 tabular-nums">{ev.availableSeats}</td>
+                  <td className="px-4 py-3">{ev.city}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {formatSeatPrice(ev.pricePerSeat, ev.currency)}
+                  </td>
+                  <td className="px-4 py-3">{ev.capacity}</td>
+                  <td className="px-4 py-3">{ev.availableSeats}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={ev.status} />
                   </td>
                   <td className="px-4 py-3 space-x-3">
+                    <Link
+                      to={`/organizer/events/${ev.eventId}/edit`}
+                      className="font-medium text-moss hover:text-coral"
+                    >
+                      Edit
+                    </Link>
                     {ev.status !== 'archived' && (
                       <button
                         type="button"
@@ -385,19 +422,21 @@ export const AdminBookingsPage: React.FC = () => {
               <tr>
                 <th className="px-4 py-3">Reference</th>
                 <th className="px-4 py-3">Event</th>
-                <th className="px-4 py-3">User ID</th>
                 <th className="px-4 py-3">Seats</th>
+                <th className="px-4 py-3">Amount</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-200">
+            <tbody className="divide-y divide-stone-200 tabular-nums">
               {bookings.map((b) => (
                 <tr key={b.bookingId}>
                   <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
                   <td className="px-4 py-3">{b.eventTitle}</td>
-                  <td className="px-4 py-3 font-mono text-[11px]">{b.userId}</td>
-                  <td className="px-4 py-3 tabular-nums">{b.seatCount}</td>
+                  <td className="px-4 py-3">{b.seatCount}</td>
+                  <td className="px-4 py-3 font-semibold">
+                    {formatSeatPrice(b.totalAmount, b.currency)}
+                  </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={b.status} />
                   </td>
@@ -422,6 +461,133 @@ export const AdminBookingsPage: React.FC = () => {
                       </button>
                     )}
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </DashboardShell>
+  );
+};
+
+export const AdminPaymentsPage: React.FC = () => {
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setPayments(await getAdminPaymentsApi());
+      setError(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load payment records.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const filtered = payments.filter(
+    (p) =>
+      p.transactionRef.toLowerCase().includes(search.toLowerCase()) ||
+      p.bookingReference.toLowerCase().includes(search.toLowerCase()) ||
+      p.eventTitle.toLowerCase().includes(search.toLowerCase()) ||
+      (p.userEmail || '').toLowerCase().includes(search.toLowerCase())
+  );
+
+  const totalPaid = payments
+    .filter((p) => p.status === 'paid')
+    .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+  const totalRefunded = payments
+    .filter((p) => p.status === 'refunded')
+    .reduce((s, p) => s + Number(p.amount ?? 0), 0);
+
+  return (
+    <DashboardShell
+      title="Platform Payments Ledger"
+      subtitle="Full oversight of UPI QR, Card, and NetBanking transactions and refunds."
+      darkSidebar
+      items={ADMIN_NAV}
+    >
+      <div className="mb-6 grid gap-4 sm:grid-cols-3">
+        <div className="card-editorial p-5">
+          <p className="text-xs text-stone-600">Total Captured</p>
+          <p className="mt-1 font-serif text-2xl font-semibold text-status-success tabular-nums">
+            {formatSeatPrice(totalPaid, 'INR')}
+          </p>
+        </div>
+        <div className="card-editorial p-5">
+          <p className="text-xs text-stone-600">Total Refunded</p>
+          <p className="mt-1 font-serif text-2xl font-semibold text-status-error tabular-nums">
+            {formatSeatPrice(totalRefunded, 'INR')}
+          </p>
+        </div>
+        <div className="card-editorial p-5">
+          <p className="text-xs text-stone-600">Total Transactions</p>
+          <p className="mt-1 font-serif text-2xl font-semibold text-moss tabular-nums">
+            {payments.length}
+          </p>
+        </div>
+      </div>
+
+      <div className="mb-5 max-w-sm">
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search txn ref, booking, event, email…"
+          className="input-editorial"
+        />
+      </div>
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+      {loading ? (
+        <SeaturaLoader />
+      ) : filtered.length === 0 ? (
+        <EmptyState
+          icon="booking"
+          title="No payment transactions found"
+          description="Payment transactions appear here once holds are confirmed through checkout."
+        />
+      ) : (
+        <div className="card-editorial overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
+              <tr>
+                <th className="px-4 py-3">Transaction Ref</th>
+                <th className="px-4 py-3">Booking</th>
+                <th className="px-4 py-3">Event</th>
+                <th className="px-4 py-3">Attendee</th>
+                <th className="px-4 py-3">Method</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Date</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200 tabular-nums">
+              {filtered.map((p) => (
+                <tr key={p.paymentId}>
+                  <td className="px-4 py-3 font-mono font-semibold">{p.transactionRef}</td>
+                  <td className="px-4 py-3 font-mono">{p.bookingReference}</td>
+                  <td className="px-4 py-3">{p.eventTitle}</td>
+                  <td className="px-4 py-3">{p.userEmail || p.userId}</td>
+                  <td className="px-4 py-3 uppercase">
+                    {p.method.replace('_', ' ')}
+                    {p.cardLast4 ? ` (••${p.cardLast4})` : ''}
+                  </td>
+                  <td className="px-4 py-3 font-semibold">
+                    {formatSeatPrice(p.amount, p.currency)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={p.status} />
+                  </td>
+                  <td className="px-4 py-3">{new Date(p.createdAt).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>
@@ -582,44 +748,110 @@ export const AdminAuditLogsPage: React.FC = () => {
 
 export const AdminSettingsPage: React.FC = () => {
   const [holdTtlSec, setHoldTtlSec] = useState('120');
+  const [maxSeats, setMaxSeats] = useState('500');
+  const [defaultCurrency, setDefaultCurrency] = useState('INR');
+  const [bannerText, setBannerText] = useState('');
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     getSystemSettingsApi()
       .then((list) => {
         const ttl = list.find((s) => s.key === 'holdDurationSeconds');
+        const max = list.find((s) => s.key === 'maxSeatsPerHold');
+        const cur = list.find((s) => s.key === 'defaultCurrency');
+        const banner = list.find((s) => s.key === 'announcementBanner');
         if (ttl) setHoldTtlSec(String(ttl.value));
+        if (max) setMaxSeats(String(max.value));
+        if (cur) setDefaultCurrency(String(cur.value));
+        if (banner) setBannerText(String(banner.value));
       })
       .catch(() => undefined);
   }, []);
 
+  const handleSaveAll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaved(false);
+    try {
+      await Promise.all([
+        updateSystemSettingApi('holdDurationSeconds', Number(holdTtlSec) || 120),
+        updateSystemSettingApi('maxSeatsPerHold', Number(maxSeats) || 500),
+        updateSystemSettingApi('defaultCurrency', defaultCurrency),
+        updateSystemSettingApi('announcementBanner', bannerText),
+      ]);
+      setSaved(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <DashboardShell title="Platform Settings" darkSidebar items={ADMIN_NAV}>
-      <div className="card-editorial max-w-lg space-y-4 p-6">
+    <DashboardShell
+      title="Platform & Role Settings"
+      subtitle="Configure global booking policies, hold duration, currency defaults, and announcements."
+      darkSidebar
+      items={ADMIN_NAV}
+    >
+      <form onSubmit={handleSaveAll} className="card-editorial max-w-xl space-y-4 p-6">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="block text-xs font-medium text-moss">
+              Default Hold Duration (seconds)
+            </label>
+            <input
+              type="number"
+              value={holdTtlSec}
+              onChange={(e) => setHoldTtlSec(e.target.value)}
+              className="input-editorial mt-1.5 tabular-nums"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-moss">Max Seats Per Hold</label>
+            <input
+              type="number"
+              value={maxSeats}
+              onChange={(e) => setMaxSeats(e.target.value)}
+              className="input-editorial mt-1.5 tabular-nums"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-moss">Default Currency</label>
+          <select
+            value={defaultCurrency}
+            onChange={(e) => setDefaultCurrency(e.target.value)}
+            className="input-editorial mt-1.5"
+          >
+            <option value="INR">INR (₹)</option>
+            <option value="USD">USD ($)</option>
+            <option value="EUR">EUR (€)</option>
+          </select>
+        </div>
+
         <div>
           <label className="block text-xs font-medium text-moss">
-            Default Hold Duration (seconds)
+            Platform Notice Banner (optional)
           </label>
           <input
-            type="number"
-            value={holdTtlSec}
-            onChange={(e) => setHoldTtlSec(e.target.value)}
-            className="input-editorial mt-1.5 tabular-nums"
+            type="text"
+            value={bannerText}
+            onChange={(e) => setBannerText(e.target.value)}
+            placeholder="e.g., Snovasys Hiring Challenge Live Evaluation Window"
+            className="input-editorial mt-1.5"
           />
         </div>
-        {saved && <p className="text-xs text-status-success">Setting updated in Firestore.</p>}
-        <button
-          type="button"
-          onClick={async () => {
-            await updateSystemSettingApi('holdDurationSeconds', Number(holdTtlSec) || 120);
-            setSaved(true);
-          }}
-          className="btn-coral"
-        >
-          Save Setting
+
+        {saved && (
+          <p className="text-xs text-status-success">
+            All platform settings saved and logged to auditLogs.
+          </p>
+        )}
+        <button type="submit" disabled={saving} className="btn-coral">
+          {saving ? 'Saving…' : 'Save All Settings'}
         </button>
-      </div>
+      </form>
     </DashboardShell>
   );
 };
-
