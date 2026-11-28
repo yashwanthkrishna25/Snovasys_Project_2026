@@ -27,9 +27,14 @@ import type {
 
 export async function createHoldApi(
   eventId: string,
-  seatCount: number
+  seatCount: number,
+  selectedSeats?: string[]
 ): Promise<{ hold: SeatHold; serverTime: number }> {
-  return callCloudFunction('createHold', { eventId, seatCount });
+  return callCloudFunction('createHold', {
+    eventId,
+    seatCount,
+    ...(selectedSeats && selectedSeats.length > 0 ? { selectedSeats } : {}),
+  });
 }
 
 export async function confirmHoldApi(

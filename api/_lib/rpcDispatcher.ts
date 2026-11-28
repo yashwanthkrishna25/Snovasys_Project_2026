@@ -123,7 +123,8 @@ const eventPayloadSchema = z.object({
   currency: z.enum(['INR', 'USD', 'EUR']).optional().default('INR'),
   highlights: z.array(z.string().trim().max(120)).optional().default([]),
   capacity: z.number().int().min(1).max(100000),
-  status: z.enum(['draft', 'published']).optional().default('published'),
+  bookingClosesAt: z.number().int().nullable().optional().default(null),
+  status: z.enum(['draft', 'published', 'closed']).optional().default('published'),
 });
 
 async function runGroqAssistant(params: {
@@ -619,6 +620,9 @@ export async function dispatchRpc(
         activeHeldSeats: 0,
         confirmedSeats: 0,
         availableSeats: ev.capacity,
+        heldSeatIds: [],
+        confirmedSeatIds: [],
+        bookingClosesAt: ev.bookingClosesAt ?? null,
         status: ev.status,
         createdAt: now,
         updatedAt: now,
@@ -701,12 +705,14 @@ export async function dispatchRpc(
       const ctx = await requireRole(authHeader, ['organizer', 'admin']);
       const eventId = typeof data.eventId === 'string' ? data.eventId : '';
       if (!eventId) fail('invalid-argument', 'Valid eventId is required.');
+      const requestedStatus =
+        data.status === 'closed' || data.status === 'draft' || data.status === 'published' || data.status === 'archived'
+          ? (data.status as 'closed' | 'draft' | 'published' | 'archived')
+          : null;
       const nextStatus =
         fnName === 'archiveEvent'
           ? 'archived'
-          : data.published === false
-            ? 'draft'
-            : 'published';
+          : requestedStatus ?? (data.published === false ? 'draft' : 'published');
 
       const updated = await runSerializableTransaction(async (tx) => {
         const eventRef = adminDb.collection('events').doc(eventId);
@@ -745,10 +751,20 @@ export async function dispatchRpc(
       const eventId = typeof data.eventId === 'string' ? data.eventId : '';
       if (!eventId) fail('invalid-argument', 'eventId is required.');
       await expireStaleHoldsBatch(eventId, 100);
-      const snap = await adminDb.collection('events').doc(eventId).get();
+      const eventRef = adminDb.collection('events').doc(eventId);
+      const snap = await eventRef.get();
       if (!snap.exists) fail('not-found', 'Event not found.');
-      const event = snap.data()!;
-      if (event.status !== 'published') {
+      let event = snap.data()!;
+      if (
+        event.status === 'published' &&
+        event.bookingClosesAt &&
+        Date.now() >= Number(event.bookingClosesAt)
+      ) {
+        const now = Date.now();
+        await eventRef.update({ status: 'closed', updatedAt: now });
+        event = { ...event, status: 'closed', updatedAt: now };
+      }
+      if (event.status !== 'published' && event.status !== 'closed') {
         const decoded = await resolveOptionalToken(authHeader);
         if (decoded?.uid !== event.organizerId && decoded?.role !== 'admin') {
           fail('permission-denied', 'This event is not published.');
@@ -761,14 +777,25 @@ export async function dispatchRpc(
       const eventId = typeof data.eventId === 'string' ? data.eventId : '';
       if (!eventId) fail('invalid-argument', 'eventId is required.');
       const expiry = await expireStaleHoldsBatch(eventId, 100);
-      const snap = await adminDb.collection('events').doc(eventId).get();
+      const eventRef = adminDb.collection('events').doc(eventId);
+      const snap = await eventRef.get();
       if (!snap.exists) fail('not-found', 'Event not found.');
       const e = snap.data()!;
+      let status = String(e.status ?? 'published');
+      if (
+        status === 'published' &&
+        e.bookingClosesAt &&
+        Date.now() >= Number(e.bookingClosesAt)
+      ) {
+        status = 'closed';
+        await eventRef.update({ status: 'closed', updatedAt: Date.now() });
+      }
       const capacity = Number(e.capacity);
       const activeHeldSeats = Number(e.activeHeldSeats ?? 0);
       const confirmedSeats = Number(e.confirmedSeats ?? 0);
       return {
         eventId,
+        status,
         capacity,
         activeHeldSeats,
         confirmedSeats,
@@ -781,7 +808,11 @@ export async function dispatchRpc(
     case 'createHold': {
       const ctx = await requireAuth(authHeader);
       const parsed = z
-        .object({ eventId: z.string().min(1), seatCount: z.number().int().min(1).max(500) })
+        .object({
+          eventId: z.string().min(1),
+          seatCount: z.number().int().min(1).max(500),
+          selectedSeats: z.array(z.string().trim().max(12)).max(500).optional(),
+        })
         .safeParse(data);
       if (!parsed.success) {
         fail('invalid-argument', parsed.error.issues[0]?.message ?? 'Invalid hold request.');
@@ -790,6 +821,7 @@ export async function dispatchRpc(
         userId: ctx.uid,
         eventId: parsed.data.eventId,
         seatCount: parsed.data.seatCount,
+        selectedSeats: parsed.data.selectedSeats,
       });
       return { hold, serverTime: Date.now() };
     }

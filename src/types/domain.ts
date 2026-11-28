@@ -22,7 +22,7 @@ export const EVENT_CATEGORIES: EventCategory[] = [
   'Entertainment',
 ];
 
-export type EventStatus = 'draft' | 'published' | 'archived' | 'cancelled';
+export type EventStatus = 'draft' | 'published' | 'closed' | 'archived' | 'cancelled';
 export type HoldStatus = 'active' | 'confirmed' | 'cancelled' | 'expired';
 export type BookingStatus = 'confirmed' | 'cancelled';
 export type PaymentMethod = 'upi_qr' | 'card' | 'netbanking' | 'wallet' | 'free';
@@ -73,6 +73,9 @@ export interface SeaturaEvent {
   activeHeldSeats: number;
   confirmedSeats: number;
   availableSeats: number;
+  heldSeatIds?: string[];
+  confirmedSeatIds?: string[];
+  bookingClosesAt?: number | null;
   status: EventStatus;
   createdAt: string | number;
   updatedAt: string | number;
@@ -86,6 +89,7 @@ export interface SeatHold {
   eventVenue?: string;
   userId: string;
   seatCount: number;
+  selectedSeats?: string[];
   pricePerSeat?: number;
   totalAmount?: number;
   currency?: string;
@@ -107,6 +111,7 @@ export interface Booking {
   userId: string;
   holdId: string;
   seatCount: number;
+  seatLabels?: string[];
   pricePerSeat?: number;
   totalAmount?: number;
   currency?: string;

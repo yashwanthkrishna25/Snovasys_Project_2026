@@ -8,6 +8,8 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { NotFoundPage, AccessDeniedPage } from '@/pages/public/StaticPages';
 import type { SeaturaEvent } from '@/types/domain';
+import { generateSeatLabels, isEventBookingClosed } from '@/utils/seatLayout';
+import { toggleSessionSavedId, getSessionSavedIds } from '@/utils/savedEventsSession';
 
 const ThemeToggleHarness = () => {
   const { theme, toggleTheme } = useTheme();
@@ -106,5 +108,21 @@ describe('SEATURA UI Components & Route Pages', () => {
     );
     expect(screen.getByText('Page Not Found')).toBeInTheDocument();
     expect(screen.getByText('Access Denied')).toBeInTheDocument();
+  });
+
+  it('generates seat labels, detects closed schedules, and toggles session saved state', () => {
+    const labels = generateSeatLabels(20);
+    expect(labels[0]).toBe('A1');
+    expect(labels[14]).toBe('B1');
+    expect(labels.length).toBe(20);
+
+    expect(isEventBookingClosed({ status: 'closed' })).toBe(true);
+    expect(isEventBookingClosed({ status: 'published', bookingClosesAt: Date.now() - 1000 })).toBe(true);
+    expect(isEventBookingClosed({ status: 'published', bookingClosesAt: Date.now() + 60000 })).toBe(false);
+
+    toggleSessionSavedId('ev-favor-test', 'u-1');
+    expect(getSessionSavedIds('u-1')).toContain('ev-favor-test');
+    toggleSessionSavedId('ev-favor-test', 'u-1');
+    expect(getSessionSavedIds('u-1')).not.toContain('ev-favor-test');
   });
 });

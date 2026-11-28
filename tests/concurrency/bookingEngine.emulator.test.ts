@@ -482,5 +482,69 @@ describe('SEATURA Concurrency, Idempotency, Expiration & Authorization Suite', (
       15 - limitedReport.activeHeldSeats - limitedReport.confirmedSeats
     );
   }, 180000);
+
+  it('Locks named 3D seats atomically across holds/bookings and blocks expired bookingClosesAt events', async () => {
+    const { event: ev } = await organizerA.call<unknown, { event: { eventId: string } }>(
+      'createEvent',
+      baseEventPayload('3D Seat Lock Show', 10)
+    );
+
+    // User A locks seats A1 and A2
+    const { hold: holdA } = await userA.call<unknown, { hold: { holdId: string } }>('createHold', {
+      eventId: ev.eventId,
+      seatCount: 2,
+      selectedSeats: ['A1', 'A2'],
+    });
+
+    // User B tries to select A2 concurrently -> must fail server-side
+    await expect(
+      userB.call('createHold', {
+        eventId: ev.eventId,
+        seatCount: 1,
+        selectedSeats: ['A2'],
+      })
+    ).rejects.toThrow();
+
+    // User A confirms -> A1 and A2 move to confirmedSeatIds permanently
+    const { booking: bookingA } = await userA.call<
+      unknown,
+      { booking: { bookingId: string; seatLabels?: string[] } }
+    >('confirmHold', {
+      holdId: holdA.holdId,
+      idempotencyKey: `idem-3d-${Date.now()}`,
+      paymentMethod: 'upi_qr',
+    });
+    expect(bookingA.seatLabels).toEqual(['A1', 'A2']);
+
+    // Still blocked after payment
+    await expect(
+      userB.call('createHold', {
+        eventId: ev.eventId,
+        seatCount: 1,
+        selectedSeats: ['A1'],
+      })
+    ).rejects.toThrow();
+
+    // Cancel releases A1 and A2 back to open seats
+    await userA.call('cancelBooking', { bookingId: bookingA.bookingId });
+    const { hold: holdB } = await userB.call<unknown, { hold: { holdId: string } }>('createHold', {
+      eventId: ev.eventId,
+      seatCount: 1,
+      selectedSeats: ['A1'],
+    });
+    expect(holdB.holdId).toBeTruthy();
+
+    // Expired bookingClosesAt automatically closes bookings
+    const { event: timedEv } = await organizerA.call<unknown, { event: { eventId: string } }>(
+      'createEvent',
+      {
+        ...baseEventPayload('Auto-Closing Workshop', 10),
+        bookingClosesAt: Date.now() - 5000,
+      }
+    );
+    await expect(
+      userA.call('createHold', { eventId: timedEv.eventId, seatCount: 1 })
+    ).rejects.toThrow();
+  });
 });
 

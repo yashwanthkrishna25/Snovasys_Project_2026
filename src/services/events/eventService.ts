@@ -2,13 +2,12 @@ import {
   collection,
   doc,
   onSnapshot,
-  orderBy,
   query,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { callCloudFunction, firestoreDb } from '@/services/firebase/config';
-import type { EventCategory, SeaturaEvent } from '@/types/domain';
+import type { EventCategory, EventStatus, SeaturaEvent } from '@/types/domain';
 
 export function subscribePublishedEvents(
   onData: (events: SeaturaEvent[]) => void,
@@ -21,14 +20,15 @@ export function subscribePublishedEvents(
 
   const q = query(
     collection(firestoreDb, 'events'),
-    where('status', '==', 'published'),
-    orderBy('eventDate', 'asc')
+    where('status', 'in', ['published', 'closed'])
   );
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const items = snapshot.docs.map((d) => d.data() as SeaturaEvent);
+      const items = snapshot.docs
+        .map((d) => d.data() as SeaturaEvent)
+        .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
       onData(items);
     },
     (err) => {
@@ -102,7 +102,8 @@ export interface CreateEventPayload {
   currency?: 'INR' | 'USD' | 'EUR';
   highlights?: string[];
   capacity: number;
-  status?: 'draft' | 'published';
+  bookingClosesAt?: number | null;
+  status?: 'draft' | 'published' | 'closed';
 }
 
 export async function createEventApi(payload: CreateEventPayload): Promise<SeaturaEvent> {
@@ -123,11 +124,15 @@ export async function updateEventApi(
   return event;
 }
 
-export async function publishEventApi(eventId: string, published: boolean): Promise<SeaturaEvent> {
+export async function publishEventApi(
+  eventId: string,
+  published: boolean,
+  status?: EventStatus
+): Promise<SeaturaEvent> {
   const { event } = await callCloudFunction<
-    { eventId: string; published: boolean },
+    { eventId: string; published: boolean; status?: EventStatus },
     { event: SeaturaEvent }
-  >('publishEvent', { eventId, published });
+  >('publishEvent', { eventId, published, status });
   return event;
 }
 

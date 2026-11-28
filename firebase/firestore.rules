@@ -27,7 +27,7 @@ service cloud.firestore {
     }
 
     match /events/{eventId} {
-      allow read: if resource.data.status == 'published'
+      allow read: if resource.data.status in ['published', 'closed']
         || (isSignedIn() && resource.data.organizerId == request.auth.uid)
         || isAdmin();
       allow create, update, delete: if false;

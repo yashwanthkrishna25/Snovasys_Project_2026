@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Heart } from 'lucide-react';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
@@ -6,6 +6,12 @@ import { StatusBadge } from '@/components/ui/UIPrimitives';
 import { useAuth } from '@/contexts/AuthContext';
 import { toggleSavedEventApi } from '@/services/booking/bookingService';
 import type { SeaturaEvent } from '@/types/domain';
+import { isEventBookingClosed } from '@/utils/seatLayout';
+import {
+  getSessionSavedIds,
+  setSessionSavedIds,
+  toggleSessionSavedId,
+} from '@/utils/savedEventsSession';
 
 export function formatSeatPrice(price?: number, currency = 'INR'): string {
   const val = Number(price ?? 0);
@@ -17,8 +23,28 @@ export function formatSeatPrice(price?: number, currency = 'INR'): string {
 export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
   const { user, profile, refreshProfile } = useAuth();
   const [savingHeart, setSavingHeart] = useState(false);
+  const [localSaved, setLocalSaved] = useState<boolean>(() => {
+    const inProfile = Boolean(profile?.savedEventIds?.includes(event.eventId));
+    const inSession = getSessionSavedIds(user?.uid).includes(event.eventId);
+    return inProfile || inSession;
+  });
 
-  const isSaved = Boolean(profile?.savedEventIds?.includes(event.eventId));
+  useEffect(() => {
+    const syncFromSources = () => {
+      const profileIds = profile?.savedEventIds;
+      const sessionIds = getSessionSavedIds(user?.uid);
+      if (profileIds) {
+        setLocalSaved(profileIds.includes(event.eventId) || sessionIds.includes(event.eventId));
+      } else {
+        setLocalSaved(sessionIds.includes(event.eventId));
+      }
+    };
+    syncFromSources();
+    window.addEventListener('seatura-saved-change', syncFromSources);
+    return () => window.removeEventListener('seatura-saved-change', syncFromSources);
+  }, [profile?.savedEventIds, user?.uid, event.eventId]);
+
+  const closed = isEventBookingClosed(event);
   const available = Math.max(
     0,
     event.capacity - (event.activeHeldSeats ?? 0) - (event.confirmedSeats ?? 0)
@@ -35,11 +61,21 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
 
   const handleToggleSave = async (e: React.MouseEvent) => {
     e.preventDefault();
-    if (!user || savingHeart) return;
+    e.stopPropagation();
+    if (savingHeart) return;
+
+    const optimisticNext = !localSaved;
+    setLocalSaved(optimisticNext);
+    toggleSessionSavedId(event.eventId, user?.uid);
+
+    if (!user) return;
     setSavingHeart(true);
     try {
-      await toggleSavedEventApi(event.eventId);
+      const res = await toggleSavedEventApi(event.eventId);
+      setSessionSavedIds(res.savedEventIds, user.uid);
       await refreshProfile();
+    } catch {
+      // Keep optimistic session state even if network glitches
     } finally {
       setSavingHeart(false);
     }
@@ -56,29 +92,37 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-moss-950/75 via-transparent to-transparent" />
         <div className="absolute left-3.5 top-3.5 flex items-center gap-2">
-          <span className="rounded-full bg-white/95 px-3 py-1 text-[11px] font-semibold tracking-wide text-moss shadow-sm">
+          <span className="rounded-full bg-[#111611]/90 border border-moss-700 px-3 py-1 text-[11px] font-semibold tracking-wide text-stone-100 shadow-sm backdrop-blur-sm">
             {event.category}
           </span>
-          <span className="rounded-full bg-moss-950/90 px-3 py-1 text-[11px] font-semibold text-white tabular-nums">
+          <span className="rounded-full bg-moss-950/90 border border-moss-700 px-3 py-1 text-[11px] font-semibold text-white tabular-nums backdrop-blur-sm">
             {formatSeatPrice(event.pricePerSeat, event.currency)}
           </span>
         </div>
         <div className="absolute right-3.5 top-3.5 flex items-center gap-2">
-          {user && (
-            <button
-              type="button"
-              onClick={handleToggleSave}
-              disabled={savingHeart}
-              aria-label={isSaved ? 'Remove from saved events' : 'Save event'}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-moss shadow-sm transition-transform hover:scale-110"
-            >
-              <Heart
-                size={14}
-                className={isSaved ? 'fill-coral text-coral' : 'text-moss'}
-              />
-            </button>
-          )}
-          <StatusBadge status={event.status} className="bg-white/95 dark:bg-moss-950/90" />
+          <button
+            type="button"
+            onClick={handleToggleSave}
+            disabled={savingHeart}
+            aria-pressed={localSaved}
+            aria-label={localSaved ? 'Remove from saved events' : 'Save event'}
+            className={`flex h-8 w-8 items-center justify-center rounded-full border shadow-md backdrop-blur-sm transition-all duration-200 hover:scale-110 ${
+              localSaved
+                ? 'border-coral bg-coral text-white shadow-coral'
+                : 'border-moss-700 bg-[#0D110E]/90 text-stone-200 hover:border-coral hover:text-coral'
+            }`}
+          >
+            <Heart
+              size={15}
+              className={
+                localSaved ? 'fill-white text-white' : 'fill-black/70 text-stone-200'
+              }
+            />
+          </button>
+          <StatusBadge
+            status={closed ? 'closed' : event.status}
+            className="bg-[#0D110E]/90 backdrop-blur-sm"
+          />
         </div>
         <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-xs text-stone-100">
           <span className="inline-flex items-center gap-1.5 font-medium">

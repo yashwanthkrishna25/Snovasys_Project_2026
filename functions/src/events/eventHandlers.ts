@@ -37,7 +37,8 @@ const eventPayloadSchema = z.object({
   currency: z.enum(['INR', 'USD', 'EUR']).optional().default('INR'),
   highlights: z.array(z.string().trim().max(120)).optional().default([]),
   capacity: z.number().int().min(1).max(100000),
-  status: z.enum(['draft', 'published']).optional().default('published'),
+  bookingClosesAt: z.number().int().nullable().optional().default(null),
+  status: z.enum(['draft', 'published', 'closed']).optional().default('published'),
 });
 
 const updateEventSchema = eventPayloadSchema.partial().extend({
@@ -86,6 +87,9 @@ export const createEvent = onCall(async (request) => {
     activeHeldSeats: 0,
     confirmedSeats: 0,
     availableSeats: data.capacity,
+    heldSeatIds: [],
+    confirmedSeatIds: [],
+    bookingClosesAt: data.bookingClosesAt ?? null,
     status: data.status,
     createdAt: now,
     updatedAt: now,
@@ -173,7 +177,7 @@ export const updateEvent = onCall(async (request) => {
 
 async function setEventStatus(
   eventId: string,
-  nextStatus: 'published' | 'draft' | 'archived' | 'cancelled',
+  nextStatus: 'published' | 'draft' | 'closed' | 'archived' | 'cancelled',
   actorId: string,
   actorRole: 'organizer' | 'admin'
 ) {
@@ -206,13 +210,20 @@ async function setEventStatus(
 
 export const publishEvent = onCall(async (request) => {
   const ctx = await requireRole(request, ['organizer', 'admin']);
-  const schema = z.object({ eventId: z.string().min(1), published: z.boolean().default(true) });
+  const schema = z.object({
+    eventId: z.string().min(1),
+    published: z.boolean().optional().default(true),
+    status: z.enum(['published', 'draft', 'closed', 'archived']).optional(),
+  });
   const parsed = schema.safeParse(request.data ?? {});
   if (!parsed.success) fail('invalid-argument', 'Valid eventId is required.');
 
+  const resolvedStatus =
+    parsed.data.status ?? (parsed.data.published ? 'published' : 'draft');
+
   const event = await setEventStatus(
     parsed.data.eventId,
-    parsed.data.published ? 'published' : 'draft',
+    resolvedStatus,
     ctx.uid,
     ctx.role as 'organizer' | 'admin'
   );
@@ -249,11 +260,22 @@ export const getEventDetails = onCall(async (request) => {
   if (!eventId) fail('invalid-argument', 'eventId is required.');
 
   await expireStaleHolds(eventId, 100);
-  const snap = await db.collection('events').doc(eventId).get();
+  const eventRef = db.collection('events').doc(eventId);
+  const snap = await eventRef.get();
   if (!snap.exists) fail('not-found', 'Event not found.');
 
-  const event = snap.data()!;
-  if (event.status !== 'published') {
+  let event = snap.data()!;
+  if (
+    event.status === 'published' &&
+    event.bookingClosesAt &&
+    Date.now() >= Number(event.bookingClosesAt)
+  ) {
+    const now = Date.now();
+    await eventRef.update({ status: 'closed', updatedAt: now });
+    event = { ...event, status: 'closed', updatedAt: now };
+  }
+
+  if (event.status !== 'published' && event.status !== 'closed') {
     const uid = request.auth?.uid;
     const role = request.auth?.token.role;
     if (uid !== event.organizerId && role !== 'admin') {
@@ -269,16 +291,27 @@ export const getLiveAvailability = onCall(async (request) => {
   if (!eventId) fail('invalid-argument', 'eventId is required.');
 
   const expiry = await expireStaleHolds(eventId, 100);
-  const snap = await db.collection('events').doc(eventId).get();
+  const eventRef = db.collection('events').doc(eventId);
+  const snap = await eventRef.get();
   if (!snap.exists) fail('not-found', 'Event not found.');
 
   const e = snap.data()!;
+  let status = String(e.status ?? 'published');
+  if (
+    status === 'published' &&
+    e.bookingClosesAt &&
+    Date.now() >= Number(e.bookingClosesAt)
+  ) {
+    status = 'closed';
+    await eventRef.update({ status: 'closed', updatedAt: Date.now() });
+  }
   const capacity = Number(e.capacity);
   const activeHeldSeats = Number(e.activeHeldSeats ?? 0);
   const confirmedSeats = Number(e.confirmedSeats ?? 0);
 
   return {
     eventId,
+    status,
     capacity,
     activeHeldSeats,
     confirmedSeats,

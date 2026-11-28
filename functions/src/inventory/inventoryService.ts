@@ -99,10 +99,16 @@ export async function expireSingleHoldTx(holdId: string): Promise<boolean> {
     const newAvailableSeats = computeAvailableSeats(capacity, newActiveHeldSeats, confirmedSeats);
     assertInventoryInvariant(capacity, newActiveHeldSeats, confirmedSeats);
 
+    const releaseSeats = Array.isArray(hold.selectedSeats) ? (hold.selectedSeats as string[]) : [];
+    const releaseSet = new Set(releaseSeats);
+    const existingHeldIds = Array.isArray(event.heldSeatIds) ? (event.heldSeatIds as string[]) : [];
+    const nextHeldSeatIds = releaseSet.size > 0 ? existingHeldIds.filter((s) => !releaseSet.has(s)) : existingHeldIds;
+
     tx.update(holdRef, { status: 'expired' });
     tx.update(eventRef, {
       activeHeldSeats: newActiveHeldSeats,
       availableSeats: newAvailableSeats,
+      heldSeatIds: nextHeldSeatIds,
       updatedAt: now,
     });
 
@@ -157,8 +163,9 @@ export async function createHoldTx(params: {
   userId: string;
   eventId: string;
   seatCount: number;
+  selectedSeats?: string[];
 }): Promise<Record<string, unknown>> {
-  const { userId, eventId, seatCount } = params;
+  const { userId, eventId, seatCount, selectedSeats } = params;
 
   if (!eventId || typeof eventId !== 'string') {
     fail('invalid-argument', 'A valid eventId is required.');
@@ -176,8 +183,36 @@ export async function createHoldTx(params: {
     );
   }
 
+  let normalizedSeats: string[] = [];
+  if (selectedSeats && selectedSeats.length > 0) {
+    normalizedSeats = selectedSeats.map((s) => String(s).trim().toUpperCase());
+    if (new Set(normalizedSeats).size !== normalizedSeats.length) {
+      fail('invalid-argument', 'Duplicate seat labels selected.');
+    }
+    if (normalizedSeats.length !== seatCount) {
+      fail('invalid-argument', 'Selected seat count must match seat labels count.');
+    }
+    if (!normalizedSeats.every((s) => /^[A-Z]{1,3}\d{1,4}$/.test(s))) {
+      fail('invalid-argument', 'Invalid seat label format.');
+    }
+  }
+
   // Lazy expiry cleanup before evaluating availability
   await expireStaleHolds(eventId, 100);
+
+  // Auto-close event if booking deadline has passed
+  const preCheckRef = db.collection('events').doc(eventId);
+  const preSnap = await preCheckRef.get();
+  if (preSnap.exists) {
+    const evData = preSnap.data()!;
+    if (
+      evData.status === 'published' &&
+      evData.bookingClosesAt &&
+      Date.now() >= Number(evData.bookingClosesAt)
+    ) {
+      await preCheckRef.update({ status: 'closed', updatedAt: Date.now() });
+    }
+  }
 
   const holdRef = db.collection('holds').doc();
 
@@ -190,6 +225,12 @@ export async function createHoldTx(params: {
     }
 
     const event = eventSnap.data()!;
+    if (
+      event.status === 'closed' ||
+      (event.bookingClosesAt && Date.now() >= Number(event.bookingClosesAt))
+    ) {
+      fail('failed-precondition', 'Ticket bookings are closed for this event.');
+    }
     if (event.status !== 'published') {
       fail('failed-precondition', 'This event is not currently open for booking.');
     }
@@ -205,6 +246,19 @@ export async function createHoldTx(params: {
         available <= 0
           ? 'No seats are currently available for this event.'
           : `Only ${available} seat(s) available.`
+      );
+    }
+
+    const existingHeldIds = Array.isArray(event.heldSeatIds) ? (event.heldSeatIds as string[]) : [];
+    const existingConfirmedIds = Array.isArray(event.confirmedSeatIds)
+      ? (event.confirmedSeatIds as string[])
+      : [];
+    const occupiedSet = new Set([...existingHeldIds, ...existingConfirmedIds]);
+    const conflicting = normalizedSeats.filter((s) => occupiedSet.has(s));
+    if (conflicting.length > 0) {
+      fail(
+        'failed-precondition',
+        `Seat(s) ${conflicting.join(', ')} are already locked or booked. Please choose open seats.`
       );
     }
 
@@ -225,6 +279,7 @@ export async function createHoldTx(params: {
       eventVenue: `${String(event.venue ?? '')}, ${String(event.city ?? '')}`,
       userId,
       seatCount,
+      selectedSeats: normalizedSeats,
       pricePerSeat,
       totalAmount: pricePerSeat * seatCount,
       currency,
@@ -239,6 +294,7 @@ export async function createHoldTx(params: {
     tx.update(eventRef, {
       activeHeldSeats: newActiveHeldSeats,
       availableSeats: newAvailableSeats,
+      heldSeatIds: normalizedSeats.length > 0 ? [...existingHeldIds, ...normalizedSeats] : existingHeldIds,
       updatedAt: now,
     });
 
@@ -348,6 +404,20 @@ export async function confirmHoldTx(params: {
       const currency = String(event.currency ?? hold.currency ?? 'INR');
       const resolvedMethod = totalAmount <= 0 ? 'free' : (paymentMethod ?? 'upi_qr');
       const resolvedPaymentStatus = totalAmount <= 0 ? 'free' : 'paid';
+      const holdSeats = Array.isArray(hold.selectedSeats) ? (hold.selectedSeats as string[]) : [];
+      const holdSeatSet = new Set(holdSeats);
+      const existingHeldIds = Array.isArray(event.heldSeatIds)
+        ? (event.heldSeatIds as string[])
+        : [];
+      const existingConfirmedIds = Array.isArray(event.confirmedSeatIds)
+        ? (event.confirmedSeatIds as string[])
+        : [];
+      const nextHeldIds =
+        holdSeatSet.size > 0 ? existingHeldIds.filter((s) => !holdSeatSet.has(s)) : existingHeldIds;
+      const nextConfirmedIds =
+        holdSeats.length > 0
+          ? Array.from(new Set([...existingConfirmedIds, ...holdSeats]))
+          : existingConfirmedIds;
 
       const bookingDoc = {
         bookingId: bookingRef.id,
@@ -360,6 +430,7 @@ export async function confirmHoldTx(params: {
         userId,
         holdId,
         seatCount,
+        seatLabels: holdSeats,
         pricePerSeat: unitPrice,
         totalAmount,
         currency,
@@ -417,6 +488,8 @@ export async function confirmHoldTx(params: {
         activeHeldSeats: newActiveHeldSeats,
         confirmedSeats: newConfirmedSeats,
         availableSeats: newAvailableSeats,
+        heldSeatIds: nextHeldIds,
+        confirmedSeatIds: nextConfirmedIds,
         updatedAt: now,
       });
 
@@ -492,9 +565,20 @@ export async function cancelHoldTx(params: {
       );
       assertInventoryInvariant(capacity, newActiveHeldSeats, confirmedSeats);
 
+      const releaseSeats = Array.isArray(hold.selectedSeats) ? (hold.selectedSeats as string[]) : [];
+      const releaseSet = new Set(releaseSeats);
+      const existingHeldIds = Array.isArray(event.heldSeatIds)
+        ? (event.heldSeatIds as string[])
+        : [];
+      const nextHeldSeatIds =
+        releaseSet.size > 0
+          ? existingHeldIds.filter((s) => !releaseSet.has(s))
+          : existingHeldIds;
+
       tx.update(eventRef, {
         activeHeldSeats: newActiveHeldSeats,
         availableSeats: newAvailableSeats,
+        heldSeatIds: nextHeldSeatIds,
         updatedAt: now,
       });
     }
@@ -571,9 +655,22 @@ export async function cancelBookingTx(params: {
       );
       assertInventoryInvariant(capacity, activeHeldSeats, newConfirmedSeats);
 
+      const releaseSeats = Array.isArray(booking.seatLabels)
+        ? (booking.seatLabels as string[])
+        : [];
+      const releaseSet = new Set(releaseSeats);
+      const existingConfirmedIds = Array.isArray(event.confirmedSeatIds)
+        ? (event.confirmedSeatIds as string[])
+        : [];
+      const nextConfirmedIds =
+        releaseSet.size > 0
+          ? existingConfirmedIds.filter((s) => !releaseSet.has(s))
+          : existingConfirmedIds;
+
       tx.update(eventRef, {
         confirmedSeats: newConfirmedSeats,
         availableSeats: newAvailableSeats,
+        confirmedSeatIds: nextConfirmedIds,
         updatedAt: now,
       });
     }

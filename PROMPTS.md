@@ -134,3 +134,21 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Ran `cd functions && npm run build`, `tsc --noEmit` on `api/`, `npm run build`, `npm run test:unit` (all passing), and `npm run test:emulators` (all passing).
 - **Commit reference:** `feat: add dark/light theme, 2-role signup, gate check-in, saved events, and advanced dashboards`
 
+---
+
+## Entry 8 — Interactive 3D Seat Selection & Locking, Auto-Close Deadlines & Distinct Role Workspaces
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Enable clicking individual seats directly inside the 3D auditorium view with atomic server-side seat locking so locked/paid seats cannot be chosen by other users, fix the black-to-pink favor heart icon with session persistence, add scheduled booking close dates (`bookingClosesAt`), and make Attendee, Organizer, and Admin dashboards distinct, animated, and responsive across all screen sizes.
+- **What the AI generated:**
+  - `src/utils/seatLayout.ts`, `src/utils/savedEventsSession.ts`, interactive `AuditoriumModel` + `InteractiveSeatMapFallback` in `EventArenaScene.tsx`, `selectedSeats` transactional locking + `bookingClosesAt` auto-close checks in `inventoryService.ts` / `eventHandlers.ts` / `rpcDispatcher.ts`, `AdminLiveMonitorPage`, `AdminEventFormPage`, and responsive drawer navigation in `DashboardShell.tsx`.
+- **What was wrong or incomplete:**
+  - Inspecting user preview screenshots revealed two issues: (1) `EventArenaScene.tsx` excluded WebGL when `hardwareConcurrency <= 2`, causing devices to fall back to the static block preview, and (2) linking `/organizer/events/create` inside the Admin UI caused Admin users to see the Organizer header badge when creating events. Adding `.card-editorial .border-stone-200` CSS rules also initially triggered a Tailwind circular `@apply` build error in `src/styles/index.css`.
+- **What was changed manually:**
+  - Removed the `hardwareConcurrency` WebGL block in `EventArenaScene.tsx`, gave Admin dedicated `/admin/events/create`, `/admin/events/:eventId/edit`, and `/admin/live` routes in `App.tsx`, and replaced class-name CSS overrides in `src/styles/index.css` with attribute selectors (`[class~='...']`).
+- **How the correction was tested:**
+  - Verified builds (`functions`, `api`, frontend), `npm run test:unit`, and `npm run test:emulators` including 3D seat conflict locks and auto-closing deadline assertions.
+- **Commit reference:** Pending commit on `master`.
+
+

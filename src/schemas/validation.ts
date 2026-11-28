@@ -83,7 +83,17 @@ export const eventFormSchema = z.object({
     .int('Capacity must be a whole number')
     .min(1, 'Capacity must be at least 1')
     .max(100000, 'Capacity cannot exceed 100,000'),
-  status: z.enum(['draft', 'published']).default('published'),
+  bookingCloseDate: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Use YYYY-MM-DD close date')
+    .optional(),
+  bookingCloseTime: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^\d{2}:\d{2}$/.test(v), 'Use HH:mm close time')
+    .optional(),
+  status: z.enum(['draft', 'published', 'closed']).default('published'),
 });
 
 export const seatQuantitySchema = z

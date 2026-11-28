@@ -99,12 +99,12 @@ export const SeaturaChatbot: React.FC = () => {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-50">
+    <div className="fixed bottom-3 right-3 sm:bottom-5 sm:right-5 z-50">
       {open ? (
         <div
           role="dialog"
           aria-label="SEATURA AI Concierge"
-          className="flex h-[520px] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-card-hover dark:border-moss-700 dark:bg-moss-950"
+          className="flex h-[min(520px,calc(100vh-5rem))] w-[calc(100vw-1.5rem)] sm:w-[370px] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-card-hover dark:border-moss-700 dark:bg-moss-950"
         >
           <div className="flex items-center justify-between bg-moss-950 px-4 py-3.5 text-white border-b border-moss-800">
             <div className="flex items-center gap-2.5">

@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Download, Megaphone, RefreshCw } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Activity, CheckCircle2, Download, Lock, Megaphone, QrCode, RefreshCw } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
+import { EventFormPage } from '@/pages/organizer/OrganizerPages';
 import {
   assignOrganizerRoleApi,
   broadcastNotificationApi,
@@ -20,28 +22,35 @@ import {
   reconcileEventInventoryApi,
   suspendUserApi,
   updateSystemSettingApi,
+  verifyTicketCheckInApi,
 } from '@/services/booking/bookingService';
 import { archiveEventApi, publishEventApi } from '@/services/events/eventService';
+import { collection, onSnapshot } from 'firebase/firestore';
+import { firestoreDb } from '@/services/firebase/config';
 import type {
   AdminDashboardData,
   AuditLog,
   Booking,
   InventoryReconciliationRow,
   PaymentRecord,
+  SeatHold,
   SeaturaEvent,
   UserProfile,
 } from '@/types/domain';
 import { exportRowsToCsv } from '@/utils/exportCsv';
+import { isEventBookingClosed } from '@/utils/seatLayout';
 
-const ADMIN_NAV: SidebarItem[] = [
+export const ADMIN_NAV: SidebarItem[] = [
   { to: '/admin/dashboard', label: 'Overview', icon: 'dashboard', end: true },
+  { to: '/admin/live', label: 'Live Monitor', icon: 'analytics' },
   { to: '/admin/users', label: 'Users & Roles', icon: 'users' },
   { to: '/admin/events', label: 'All Events', icon: 'calendar' },
-  { to: '/admin/bookings', label: 'All Bookings', icon: 'ticket' },
-  { to: '/admin/payments', label: 'Payments', icon: 'booking' },
-  { to: '/admin/inventory', label: 'Inventory', icon: 'analytics' },
+  { to: '/admin/events/create', label: 'Create Event', icon: 'ticket' },
+  { to: '/admin/bookings', label: 'All Bookings', icon: 'booking' },
+  { to: '/admin/payments', label: 'Payments', icon: 'analytics' },
+  { to: '/admin/inventory', label: 'Inventory Audit', icon: 'analytics' },
   { to: '/admin/audit-logs', label: 'Audit Logs', icon: 'booking' },
-  { to: '/admin/settings', label: 'Settings', icon: 'settings' },
+  { to: '/admin/settings', label: 'Platform Settings', icon: 'settings' },
 ];
 
 export const AdminDashboardPage: React.FC = () => {
@@ -105,7 +114,28 @@ export const AdminDashboardPage: React.FC = () => {
         <ErrorBanner message={error || 'Failed to load dashboard.'} onRetry={load} />
       ) : (
         <div className="space-y-8">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-coral/15 px-3 py-1 text-xs font-semibold text-coral">
+              <Activity size={13} /> Platform Command Telemetry
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={load}
+                className="btn-secondary py-2 px-3.5 text-xs"
+              >
+                <RefreshCw size={13} /> Refresh
+              </button>
+              <Link to="/admin/events/create" className="btn-coral py-2 px-4 text-xs">
+                + Create Event
+              </Link>
+              <Link to="/admin/live" className="btn-primary py-2 px-4 text-xs">
+                Live Stream Monitor
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Total Users', val: data.metrics.totalUsers },
               { label: 'Active Organizers', val: data.metrics.activeOrganizers },
@@ -115,13 +145,19 @@ export const AdminDashboardPage: React.FC = () => {
               { label: 'Confirmed Seats', val: data.metrics.confirmedSeats },
               { label: 'Available Seats', val: data.metrics.availableSeats },
               { label: 'Gross Paid Volume', val: formatSeatPrice(data.metrics.totalRevenue, 'INR') },
-            ].map((kpi) => (
-              <div key={kpi.label} className="card-editorial p-5">
+            ].map((kpi, idx) => (
+              <motion.div
+                key={kpi.label}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.04 }}
+                className="card-editorial p-4 sm:p-5"
+              >
                 <p className="text-xs font-medium text-stone-600">{kpi.label}</p>
-                <p className="mt-2 font-serif text-3xl font-semibold text-moss tabular-nums">
+                <p className="mt-2 font-serif text-2xl sm:text-3xl font-semibold text-moss tabular-nums">
                   {kpi.val}
                 </p>
-              </div>
+              </motion.div>
             ))}
           </div>
 
@@ -388,7 +424,7 @@ export const AdminEventsPage: React.FC = () => {
       items={ADMIN_NAV}
     >
       <div className="mb-5 flex justify-end">
-        <Link to="/organizer/events/create" className="btn-coral text-xs">
+        <Link to="/admin/events/create" className="btn-coral text-xs">
           + Create Event as Admin
         </Link>
       </div>
@@ -410,62 +446,100 @@ export const AdminEventsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 tabular-nums">
-              {events.map((ev) => (
-                <tr key={ev.eventId}>
-                  <td className="px-4 py-3 font-medium text-moss">{ev.title}</td>
-                  <td className="px-4 py-3">{ev.city}</td>
-                  <td className="px-4 py-3 font-semibold">
-                    {formatSeatPrice(ev.pricePerSeat, ev.currency)}
-                  </td>
-                  <td className="px-4 py-3">{ev.capacity}</td>
-                  <td className="px-4 py-3">{ev.availableSeats}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={ev.status} />
-                  </td>
-                  <td className="px-4 py-3 space-x-3">
-                    <Link
-                      to={`/organizer/events/${ev.eventId}/edit`}
-                      className="font-medium text-moss hover:text-coral"
-                    >
-                      Edit
-                    </Link>
-                    {ev.status !== 'archived' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            setError(null);
-                            await publishEventApi(ev.eventId, ev.status !== 'published');
-                            await load();
-                          } catch (err: unknown) {
-                            setError(err instanceof Error ? err.message : 'Unable to update status.');
-                          }
-                        }}
-                        className="font-medium text-coral hover:underline"
-                      >
-                        {ev.status === 'published' ? 'Unpublish' : 'Publish'}
-                      </button>
-                    )}
-                    {ev.status !== 'archived' && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            setError(null);
-                            await archiveEventApi(ev.eventId);
-                            await load();
-                          } catch (err: unknown) {
-                            setError(err instanceof Error ? err.message : 'Unable to archive event.');
-                          }
-                        }}
-                        className="font-medium text-stone-600 hover:text-status-error dark:text-stone-300"
-                      >
-                        Archive
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
+              {events.map((ev) => {
+                const autoClosed = isEventBookingClosed(ev);
+                return (
+                  <tr key={ev.eventId}>
+                    <td className="px-4 py-3 font-medium text-moss">{ev.title}</td>
+                    <td className="px-4 py-3">{ev.city}</td>
+                    <td className="px-4 py-3 font-semibold">
+                      {formatSeatPrice(ev.pricePerSeat, ev.currency)}
+                    </td>
+                    <td className="px-4 py-3">{ev.capacity}</td>
+                    <td className="px-4 py-3">{ev.availableSeats}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge
+                        status={autoClosed && ev.status === 'published' ? 'closed' : ev.status}
+                      />
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-3">
+                        <Link
+                          to={`/events/${ev.eventId}`}
+                          className="font-medium text-stone-600 hover:text-moss"
+                        >
+                          View
+                        </Link>
+                        <Link
+                          to={`/admin/events/${ev.eventId}/edit`}
+                          className="font-medium text-moss hover:text-coral"
+                        >
+                          Edit
+                        </Link>
+                        {ev.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                const nextState = ev.status === 'closed' ? 'published' : 'closed';
+                                await publishEventApi(ev.eventId, nextState === 'published', nextState);
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to update close status.'
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 font-medium text-status-warning hover:underline"
+                          >
+                            <Lock size={11} />
+                            {ev.status === 'closed' ? 'Reopen' : 'Close'}
+                          </button>
+                        )}
+                        {ev.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                await publishEventApi(ev.eventId, ev.status !== 'published');
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to update status.'
+                                );
+                              }
+                            }}
+                            className="font-medium text-coral hover:underline"
+                          >
+                            {ev.status === 'published' ? 'Unpublish' : 'Publish'}
+                          </button>
+                        )}
+                        {ev.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                await archiveEventApi(ev.eventId);
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to archive event.'
+                                );
+                              }
+                            }}
+                            className="font-medium text-stone-600 hover:text-status-error dark:text-stone-300"
+                          >
+                            Archive
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -478,6 +552,9 @@ export const AdminBookingsPage: React.FC = () => {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [ticketRef, setTicketRef] = useState('');
+  const [checkMsg, setCheckMsg] = useState<string | null>(null);
+  const [checkBusy, setCheckBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -495,8 +572,79 @@ export const AdminBookingsPage: React.FC = () => {
     load();
   }, [load]);
 
+  const handleCheckIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticketRef.trim()) return;
+    setCheckBusy(true);
+    setCheckMsg(null);
+    setError(null);
+    try {
+      const res = await verifyTicketCheckInApi(ticketRef.trim());
+      setCheckMsg(
+        res.alreadyCheckedIn
+          ? `Already checked in: ${res.booking.bookingReference}`
+          : `Admitted ${res.booking.bookingReference} (${res.booking.seatCount} seats)!`
+      );
+      setTicketRef('');
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Ticket check-in failed.');
+    } finally {
+      setCheckBusy(false);
+    }
+  };
+
   return (
-    <DashboardShell title="All Platform Bookings" darkSidebar items={ADMIN_NAV}>
+    <DashboardShell
+      title="All Platform Bookings & Gate Override"
+      subtitle="Verify tickets across any event, export CSV, or issue administrative cancellations & refunds."
+      darkSidebar
+      workspaceBadge="Admin Command"
+      items={ADMIN_NAV}
+    >
+      <form onSubmit={handleCheckIn} className="card-editorial mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="flex items-center gap-2 text-xs font-semibold text-moss">
+          <QrCode size={17} className="text-coral" />
+          <span>Admin Gate Ticket Override</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={ticketRef}
+            onChange={(e) => setTicketRef(e.target.value)}
+            placeholder="SEA-XXXX-XXXXXX"
+            className="input-editorial w-48 font-mono text-xs uppercase"
+          />
+          <button type="submit" disabled={checkBusy} className="btn-coral py-2 px-4 text-xs">
+            {checkBusy ? 'Checking…' : 'Verify & Admit'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              exportRowsToCsv(
+                'seatura-admin-bookings.csv',
+                bookings.map((b) => ({
+                  bookingReference: b.bookingReference,
+                  eventTitle: b.eventTitle,
+                  seatCount: b.seatCount,
+                  seats: (b.seatLabels || []).join('; '),
+                  totalAmount: b.totalAmount ?? 0,
+                  status: b.status,
+                  confirmedAt: new Date(b.confirmedAt).toISOString(),
+                }))
+              )
+            }
+            className="btn-secondary py-2 px-4 text-xs"
+          >
+            <Download size={14} /> CSV
+          </button>
+        </div>
+      </form>
+      {checkMsg && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl bg-status-success/10 p-3 text-xs text-status-success">
+          <CheckCircle2 size={15} /> {checkMsg}
+        </div>
+      )}
       {error && <ErrorBanner message={error} onRetry={load} />}
       {loading ? (
         <SeaturaLoader />
@@ -518,7 +666,12 @@ export const AdminBookingsPage: React.FC = () => {
                 <tr key={b.bookingId}>
                   <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
                   <td className="px-4 py-3">{b.eventTitle}</td>
-                  <td className="px-4 py-3">{b.seatCount}</td>
+                  <td className="px-4 py-3">
+                    {b.seatCount}
+                    {b.seatLabels && b.seatLabels.length > 0
+                      ? ` (${b.seatLabels.join(', ')})`
+                      : ''}
+                  </td>
                   <td className="px-4 py-3 font-semibold">
                     {formatSeatPrice(b.totalAmount, b.currency)}
                   </td>
@@ -980,6 +1133,135 @@ export const AdminSettingsPage: React.FC = () => {
           {saving ? 'Saving…' : 'Save All Settings'}
         </button>
       </form>
+    </DashboardShell>
+  );
+};
+
+export const AdminEventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) => (
+  <EventFormPage
+    mode={mode}
+    navOverride={ADMIN_NAV}
+    backPath="/admin/events"
+    workspaceBadge="Admin Command"
+  />
+);
+
+export const AdminLiveMonitorPage: React.FC = () => {
+  const [events, setEvents] = useState<SeaturaEvent[]>([]);
+  const [holds, setHolds] = useState<SeatHold[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+
+  useEffect(() => {
+    if (!firestoreDb) return;
+    const u1 = onSnapshot(collection(firestoreDb, 'events'), (snap) => {
+      setEvents(
+        snap.docs
+          .map((d) => d.data() as SeaturaEvent)
+          .sort((a, b) => Number(b.updatedAt ?? 0) - Number(a.updatedAt ?? 0))
+      );
+    });
+    const u2 = onSnapshot(collection(firestoreDb, 'holds'), (snap) => {
+      setHolds(
+        snap.docs
+          .map((d) => d.data() as SeatHold)
+          .filter((h) => h.status === 'active' && h.expiresAt > Date.now())
+          .sort((a, b) => b.createdAt - a.createdAt)
+      );
+    });
+    const u3 = onSnapshot(collection(firestoreDb, 'bookings'), (snap) => {
+      setBookings(
+        snap.docs
+          .map((d) => d.data() as Booking)
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, 10)
+      );
+    });
+    return () => {
+      u1();
+      u2();
+      u3();
+    };
+  }, []);
+
+  return (
+    <DashboardShell
+      title="Live Telemetry Monitor"
+      subtitle="Zero-polling real-time Firestore stream of seat locks, active 120s holds, and bookings."
+      darkSidebar
+      workspaceBadge="Admin Command"
+      items={ADMIN_NAV}
+    >
+      <div className="grid gap-4 grid-cols-1 sm:grid-cols-3 mb-6">
+        <div className="card-editorial p-5">
+          <p className="text-xs text-stone-600">Tracked Events Live</p>
+          <p className="mt-1 font-serif text-3xl font-semibold text-moss tabular-nums">
+            {events.length}
+          </p>
+        </div>
+        <div className="card-editorial p-5">
+          <p className="text-xs text-stone-600">Active Unexpired Holds</p>
+          <p className="mt-1 font-serif text-3xl font-semibold text-coral tabular-nums">
+            {holds.length}
+          </p>
+        </div>
+        <div className="card-editorial p-5">
+          <p className="text-xs text-stone-600">Latest Bookings Stream</p>
+          <p className="mt-1 font-serif text-3xl font-semibold text-status-success tabular-nums">
+            {bookings.length}
+          </p>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="card-editorial p-5">
+          <h2 className="font-serif text-xl font-semibold text-moss">Live Active 120s Holds</h2>
+          <div className="mt-4 space-y-2.5 text-xs">
+            {holds.length === 0 ? (
+              <p className="text-stone-500">No active holds currently locked.</p>
+            ) : (
+              holds.map((h) => (
+                <div
+                  key={h.holdId}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3"
+                >
+                  <div>
+                    <p className="font-semibold text-moss">{h.eventTitle || h.eventId}</p>
+                    <p className="text-[11px] text-stone-500">
+                      {h.seatCount} seat(s)
+                      {h.selectedSeats?.length ? ` (${h.selectedSeats.join(', ')})` : ''}
+                    </p>
+                  </div>
+                  <StatusBadge status="active" />
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="card-editorial p-5">
+          <h2 className="font-serif text-xl font-semibold text-moss">Real-Time Bookings Feed</h2>
+          <div className="mt-4 space-y-2.5 text-xs">
+            {bookings.length === 0 ? (
+              <p className="text-stone-500">Waiting for incoming bookings…</p>
+            ) : (
+              bookings.map((b) => (
+                <div
+                  key={b.bookingId}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 p-3"
+                >
+                  <div>
+                    <p className="font-mono font-semibold text-moss">{b.bookingReference}</p>
+                    <p className="text-[11px] text-stone-500">
+                      {b.eventTitle} &bull; {b.seatCount} seat(s)
+                    </p>
+                  </div>
+                  <StatusBadge status={b.status} />
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
     </DashboardShell>
   );
 };

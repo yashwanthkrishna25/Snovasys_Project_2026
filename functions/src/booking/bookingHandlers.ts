@@ -14,6 +14,7 @@ import { db } from '../utils/firebase';
 const createHoldSchema = z.object({
   eventId: z.string().min(1),
   seatCount: z.number().int().min(1).max(500),
+  selectedSeats: z.array(z.string().trim().max(12)).max(500).optional(),
 });
 
 const confirmHoldSchema = z.object({
@@ -44,6 +45,7 @@ export const createHold = onCall(async (request) => {
     userId: ctx.uid,
     eventId: parsed.data.eventId,
     seatCount: parsed.data.seatCount,
+    selectedSeats: parsed.data.selectedSeats,
   });
 
   return { hold, serverTime: Date.now() };

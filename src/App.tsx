@@ -114,6 +114,12 @@ const AdminAuditLogsPage = lazy(() =>
 const AdminSettingsPage = lazy(() =>
   import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminSettingsPage }))
 );
+const AdminLiveMonitorPage = lazy(() =>
+  import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminLiveMonitorPage }))
+);
+const AdminEventFormPage = lazy(() =>
+  import('@/pages/admin/AdminPages').then((m) => ({ default: m.AdminEventFormPage }))
+);
 
 const PageFallback = () => (
   <div className="flex min-h-screen items-center justify-center bg-stone-100 text-moss dark:bg-[#0F1410] dark:text-stone-100">
@@ -211,7 +217,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/dashboard"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <OrganizerDashboardPage />
                 </ProtectedRoute>
               }
@@ -219,7 +225,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/events"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <OrganizerEventsPage />
                 </ProtectedRoute>
               }
@@ -227,7 +233,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/events/create"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <EventFormPage mode="create" />
                 </ProtectedRoute>
               }
@@ -235,7 +241,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/events/:eventId/edit"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <EventFormPage mode="edit" />
                 </ProtectedRoute>
               }
@@ -243,7 +249,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/bookings"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <OrganizerBookingsPage />
                 </ProtectedRoute>
               }
@@ -251,7 +257,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/payments"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <OrganizerPaymentsPage />
                 </ProtectedRoute>
               }
@@ -259,7 +265,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/analytics"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <OrganizerAnalyticsPage />
                 </ProtectedRoute>
               }
@@ -267,7 +273,7 @@ export const App: React.FC = () => {
             <Route
               path="/organizer/settings"
               element={
-                <ProtectedRoute allowedRoles={['organizer', 'admin']}>
+                <ProtectedRoute allowedRoles={['organizer']}>
                   <OrganizerSettingsPage />
                 </ProtectedRoute>
               }
@@ -279,6 +285,14 @@ export const App: React.FC = () => {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/live"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminLiveMonitorPage />
                 </ProtectedRoute>
               }
             />
@@ -295,6 +309,22 @@ export const App: React.FC = () => {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminEventsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/events/create"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminEventFormPage mode="create" />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/events/:eventId/edit"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminEventFormPage mode="edit" />
                 </ProtectedRoute>
               }
             />

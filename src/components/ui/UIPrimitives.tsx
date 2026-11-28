@@ -10,6 +10,7 @@ export const StatusBadge: React.FC<{
   const styleMap: Record<string, string> = {
     published: 'bg-status-success/15 text-status-success border-status-success/30',
     confirmed: 'bg-status-success/15 text-status-success border-status-success/30',
+    closed: 'bg-status-error/15 text-status-error border-status-error/30',
     active: 'bg-coral-100 text-coral-700 border-coral-200 dark:bg-coral/20 dark:text-coral-200 dark:border-coral/30',
     draft: 'bg-stone-200 text-stone-600 border-stone-300 dark:bg-moss-800 dark:text-stone-300 dark:border-moss-700',
     pending: 'bg-status-warning/15 text-status-warning border-status-warning/30',

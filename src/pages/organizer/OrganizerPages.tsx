@@ -2,10 +2,21 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CheckCircle2, Copy, Download, QrCode, Upload } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  Lock,
+  QrCode,
+  RefreshCw,
+  Upload,
+} from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
+import { EventArenaScene } from '@/components/three/EventArenaScene';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import { useAuth } from '@/contexts/AuthContext';
 import { eventFormSchema } from '@/schemas/validation';
@@ -25,6 +36,7 @@ import {
 } from '@/types/domain';
 import { exportRowsToCsv } from '@/utils/exportCsv';
 import { compressImageFileToDataUrl } from '@/utils/imageUpload';
+import { isEventBookingClosed } from '@/utils/seatLayout';
 
 const ORGANIZER_NAV: SidebarItem[] = [
   { to: '/organizer/dashboard', label: 'Overview', icon: 'dashboard', end: true },
@@ -40,10 +52,11 @@ export const OrganizerDashboardPage: React.FC = () => {
   const [data, setData] = useState<OrganizerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(true);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await getOrganizerDashboardApi();
       setData(res);
       setError(null);
@@ -58,19 +71,59 @@ export const OrganizerDashboardPage: React.FC = () => {
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const id = window.setInterval(() => load(true), 15000);
+    return () => window.clearInterval(id);
+  }, [autoRefresh, load]);
+
+  const paymentTotals = (data?.payments || []).reduce(
+    (acc, p) => {
+      if (p.status !== 'paid') return acc;
+      acc[p.method] = (acc[p.method] || 0) + Number(p.amount ?? 0);
+      return acc;
+    },
+    {} as Record<string, number>
+  );
+
   return (
     <DashboardShell
       title="Organizer Studio"
-      subtitle="Create limited-capacity events, upload cover photos, and monitor ticket revenue."
+      subtitle="Create limited-capacity events, set auto-close schedules, check in gate QR passes, and track live ticket revenue."
+      workspaceBadge="Organizer Studio"
       items={ORGANIZER_NAV}
     >
       {loading ? (
         <SeaturaLoader label="Loading organizer telemetry…" />
       ) : error || !data ? (
-        <ErrorBanner message={error || 'Unable to load organizer metrics.'} onRetry={load} />
+        <ErrorBanner message={error || 'Unable to load organizer metrics.'} onRetry={() => load()} />
       ) : (
         <div className="space-y-8">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-300">
+              <input
+                type="checkbox"
+                checked={autoRefresh}
+                onChange={(e) => setAutoRefresh(e.target.checked)}
+                className="h-4 w-4 accent-coral"
+              />
+              Live Sync (15s)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => load()}
+                className="btn-secondary py-2 px-3.5 text-xs"
+              >
+                <RefreshCw size={13} /> Refresh Now
+              </button>
+              <Link to="/organizer/events/create" className="btn-coral py-2 px-4 text-xs">
+                + Create Event
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Total Events', val: data.metrics.totalEvents },
               { label: 'Published Events', val: data.metrics.publishedEvents },
@@ -80,20 +133,106 @@ export const OrganizerDashboardPage: React.FC = () => {
               { label: 'Available Seats', val: data.metrics.availableSeats },
               { label: 'Gross Revenue', val: formatSeatPrice(data.metrics.grossRevenue, 'INR') },
               { label: 'Net Captured', val: formatSeatPrice(data.metrics.netRevenue, 'INR') },
-            ].map((m) => (
-              <div key={m.label} className="card-editorial p-5">
+            ].map((m, idx) => (
+              <motion.div
+                key={m.label}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.04 }}
+                className="card-editorial p-4 sm:p-5"
+              >
                 <p className="text-xs font-medium text-stone-600">{m.label}</p>
-                <p className="mt-2 font-serif text-3xl font-semibold text-moss tabular-nums">
+                <p className="mt-2 font-serif text-2xl sm:text-3xl font-semibold text-moss tabular-nums">
                   {m.val}
                 </p>
-              </div>
+              </motion.div>
             ))}
+          </div>
+
+          {/* Live Charts & Watchlist */}
+          <div className="grid gap-6 lg:grid-cols-12">
+            <div className="card-editorial p-5 sm:p-6 lg:col-span-7">
+              <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
+                Live Seat Occupancy by Event
+              </h2>
+              <div className="mt-4 space-y-3.5">
+                {data.events.length === 0 ? (
+                  <p className="text-xs text-stone-500">Create an event to monitor occupancy.</p>
+                ) : (
+                  data.events.slice(0, 5).map((ev) => {
+                    const used = ev.confirmedSeats + ev.activeHeldSeats;
+                    const pct = ev.capacity > 0 ? Math.min(100, Math.round((used / ev.capacity) * 100)) : 0;
+                    const closed = isEventBookingClosed(ev);
+                    return (
+                      <div key={ev.eventId}>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+                          <span className="text-moss truncate max-w-[65%]">{ev.title}</span>
+                          <span className="tabular-nums text-stone-600">
+                            {used}/{ev.capacity} ({pct}%) {closed ? '• Closed' : ''}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
+                          <div
+                            className={`h-full rounded-full transition-all duration-700 ${
+                              closed ? 'bg-stone-500' : 'bg-coral'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div className="card-editorial p-5 sm:p-6 lg:col-span-5">
+              <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
+                Revenue Channels &amp; Live Holds
+              </h2>
+              <div className="mt-4 space-y-2.5 text-xs">
+                {[
+                  { label: 'UPI / QR Code', key: 'upi_qr' },
+                  { label: 'Card Checkout', key: 'card' },
+                  { label: 'NetBanking', key: 'netbanking' },
+                ].map((ch) => (
+                  <div
+                    key={ch.key}
+                    className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5"
+                  >
+                    <span className="font-medium text-moss">{ch.label}</span>
+                    <span className="font-mono font-bold text-coral tabular-nums">
+                      {formatSeatPrice(paymentTotals[ch.key] || 0, 'INR')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 border-t border-stone-200 pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                  Active Checkout Holds ({data.activeHolds.length})
+                </p>
+                {data.activeHolds.length === 0 ? (
+                  <p className="mt-1.5 text-xs text-stone-500">No active holds awaiting payment.</p>
+                ) : (
+                  <div className="mt-2 space-y-1.5 text-xs">
+                    {data.activeHolds.slice(0, 3).map((h) => (
+                      <div key={h.holdId} className="flex justify-between text-moss">
+                        <span className="truncate pr-2">{h.eventTitle || h.eventId}</span>
+                        <span className="shrink-0 font-mono text-status-warning tabular-nums">
+                          {h.seatCount} seats
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="font-serif text-xl font-semibold text-moss">Recent Event Bookings</h2>
-            <Link to="/organizer/events/create" className="btn-coral py-2.5 px-5 text-xs">
-              + Create New Event
+            <Link to="/organizer/bookings" className="text-xs font-medium text-coral hover:underline">
+              Open Gate Check-In Scanner &rarr;
             </Link>
           </div>
 
@@ -196,113 +335,148 @@ export const OrganizerEventsPage: React.FC = () => {
                 <th className="px-4 py-3 font-semibold">Capacity</th>
                 <th className="px-4 py-3 font-semibold">Held / Confirmed</th>
                 <th className="px-4 py-3 font-semibold">Available</th>
-                <th className="px-4 py-3 font-semibold">Status</th>
+                <th className="px-4 py-3 font-semibold">Auto-Close / Status</th>
                 <th className="px-4 py-3 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 tabular-nums">
-              {data.events.map((ev) => (
-                <tr key={ev.eventId}>
-                  <td className="px-4 py-3 font-medium text-moss">{ev.title}</td>
-                  <td className="px-4 py-3">
-                    {ev.city} &bull; {ev.eventDate}
-                  </td>
-                  <td className="px-4 py-3 font-semibold">
-                    {formatSeatPrice(ev.pricePerSeat, ev.currency)}
-                  </td>
-                  <td className="px-4 py-3">{ev.capacity}</td>
-                  <td className="px-4 py-3">
-                    {ev.activeHeldSeats} / {ev.confirmedSeats}
-                  </td>
-                  <td className="px-4 py-3 font-semibold text-coral">{ev.availableSeats}</td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={ev.status} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2.5">
-                      <Link
-                        to={`/events/${ev.eventId}`}
-                        className="font-medium text-stone-600 hover:text-moss dark:text-stone-300"
-                      >
-                        View
-                      </Link>
-                      <Link
-                        to={`/organizer/events/${ev.eventId}/edit`}
-                        className="font-medium text-moss hover:text-coral dark:text-stone-100"
-                      >
-                        Edit
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            setError(null);
-                            await createEventApi({
-                              title: `${ev.title} (Copy)`,
-                              description: ev.description,
-                              category: ev.category,
-                              coverImage: ev.coverImage,
-                              venue: ev.venue,
-                              city: ev.city,
-                              country: ev.country,
-                              eventDate: ev.eventDate,
-                              startTime: ev.startTime,
-                              endTime: ev.endTime,
-                              pricePerSeat: ev.pricePerSeat,
-                              currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
-                              highlights: ev.highlights,
-                              capacity: ev.capacity,
-                              status: 'draft',
-                            });
-                            await load();
-                          } catch (err: unknown) {
-                            setError(err instanceof Error ? err.message : 'Unable to clone event.');
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 font-medium text-stone-600 hover:text-coral dark:text-stone-300"
-                      >
-                        <Copy size={11} /> Clone
-                      </button>
-                      {ev.status !== 'archived' && (
+              {data.events.map((ev) => {
+                const autoClosed = isEventBookingClosed(ev);
+                return (
+                  <tr key={ev.eventId}>
+                    <td className="px-4 py-3 font-medium text-moss">{ev.title}</td>
+                    <td className="px-4 py-3">
+                      {ev.city} &bull; {ev.eventDate}
+                    </td>
+                    <td className="px-4 py-3 font-semibold">
+                      {formatSeatPrice(ev.pricePerSeat, ev.currency)}
+                    </td>
+                    <td className="px-4 py-3">{ev.capacity}</td>
+                    <td className="px-4 py-3">
+                      {ev.activeHeldSeats} / {ev.confirmedSeats}
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-coral">{ev.availableSeats}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col gap-1">
+                        <StatusBadge status={autoClosed && ev.status === 'published' ? 'closed' : ev.status} />
+                        {ev.bookingClosesAt && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-stone-500">
+                            <Clock size={10} />
+                            {new Date(ev.bookingClosesAt).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap gap-2.5">
+                        <Link
+                          to={`/events/${ev.eventId}`}
+                          className="font-medium text-stone-600 hover:text-moss dark:text-stone-300"
+                        >
+                          View
+                        </Link>
+                        <Link
+                          to={`/organizer/events/${ev.eventId}/edit`}
+                          className="font-medium text-moss hover:text-coral dark:text-stone-100"
+                        >
+                          Edit
+                        </Link>
                         <button
                           type="button"
                           onClick={async () => {
                             try {
                               setError(null);
-                              await publishEventApi(ev.eventId, ev.status !== 'published');
+                              await createEventApi({
+                                title: `${ev.title} (Copy)`,
+                                description: ev.description,
+                                category: ev.category,
+                                coverImage: ev.coverImage,
+                                venue: ev.venue,
+                                city: ev.city,
+                                country: ev.country,
+                                eventDate: ev.eventDate,
+                                startTime: ev.startTime,
+                                endTime: ev.endTime,
+                                pricePerSeat: ev.pricePerSeat,
+                                currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
+                                highlights: ev.highlights,
+                                capacity: ev.capacity,
+                                bookingClosesAt: ev.bookingClosesAt ?? null,
+                                status: 'draft',
+                              });
                               await load();
                             } catch (err: unknown) {
-                              setError(
-                                err instanceof Error ? err.message : 'Unable to update status.'
-                              );
+                              setError(err instanceof Error ? err.message : 'Unable to clone event.');
                             }
                           }}
-                          className="font-medium text-coral hover:underline"
+                          className="inline-flex items-center gap-1 font-medium text-stone-600 hover:text-coral dark:text-stone-300"
                         >
-                          {ev.status === 'published' ? 'Unpublish' : 'Publish'}
+                          <Copy size={11} /> Clone
                         </button>
-                      )}
-                      {ev.status !== 'archived' && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              setError(null);
-                              await archiveEventApi(ev.eventId);
-                              await load();
-                            } catch (err: unknown) {
-                              setError(err instanceof Error ? err.message : 'Unable to archive event.');
-                            }
-                          }}
-                          className="font-medium text-stone-600 hover:text-status-error dark:text-stone-300"
-                        >
-                          Archive
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                        {ev.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                const nextState = ev.status === 'closed' ? 'published' : 'closed';
+                                await publishEventApi(ev.eventId, nextState === 'published', nextState);
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to update close status.'
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 font-medium text-status-warning hover:underline"
+                          >
+                            <Lock size={11} />
+                            {ev.status === 'closed' ? 'Reopen' : 'Close Sales'}
+                          </button>
+                        )}
+                        {ev.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                await publishEventApi(ev.eventId, ev.status !== 'published');
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to update status.'
+                                );
+                              }
+                            }}
+                            className="font-medium text-coral hover:underline"
+                          >
+                            {ev.status === 'published' ? 'Unpublish' : 'Publish'}
+                          </button>
+                        )}
+                        {ev.status !== 'archived' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                setError(null);
+                                await archiveEventApi(ev.eventId);
+                                await load();
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : 'Unable to archive event.'
+                                );
+                              }
+                            }}
+                            className="font-medium text-stone-600 hover:text-status-error dark:text-stone-300"
+                          >
+                            Archive
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -311,7 +485,12 @@ export const OrganizerEventsPage: React.FC = () => {
   );
 };
 
-export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) => {
+export const EventFormPage: React.FC<{
+  mode: 'create' | 'edit';
+  navOverride?: SidebarItem[];
+  backPath?: string;
+  workspaceBadge?: string;
+}> = ({ mode, navOverride, backPath = '/organizer/events', workspaceBadge }) => {
   const { eventId } = useParams<{ eventId: string }>();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(mode === 'edit');
@@ -333,7 +512,9 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
     currency: 'INR' | 'USD' | 'EUR';
     highlightsText?: string;
     capacity: number;
-    status: 'draft' | 'published';
+    bookingCloseDate?: string;
+    bookingCloseTime?: string;
+    status: 'draft' | 'published' | 'closed';
   };
 
   const {
@@ -354,17 +535,32 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
       startTime: '19:00',
       endTime: '22:00',
       country: 'India',
+      bookingCloseDate: '',
+      bookingCloseTime: '23:59',
       coverImage:
         'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1200&q=80',
     },
   });
 
   const coverPreview = watch('coverImage');
+  const watchedTitle = watch('title');
+  const watchedCity = watch('city');
+  const watchedVenue = watch('venue');
+  const watchedCap = Number(watch('capacity') || 100);
+  const watchedPrice = Number(watch('pricePerSeat') || 0);
+  const watchedCurrency = watch('currency') || 'INR';
 
   useEffect(() => {
     if (mode !== 'edit' || !eventId) return;
     getEventDetailsApi(eventId)
       .then((ev) => {
+        let closeDateStr = '';
+        let closeTimeStr = '23:59';
+        if (ev.bookingClosesAt) {
+          const d = new Date(ev.bookingClosesAt);
+          closeDateStr = d.toISOString().slice(0, 10);
+          closeTimeStr = d.toTimeString().slice(0, 5);
+        }
         reset({
           title: ev.title,
           description: ev.description,
@@ -380,7 +576,14 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
           currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
           highlightsText: (ev.highlights || []).join(', '),
           capacity: ev.capacity,
-          status: ev.status === 'draft' ? 'draft' : 'published',
+          bookingCloseDate: closeDateStr,
+          bookingCloseTime: closeTimeStr,
+          status:
+            ev.status === 'draft'
+              ? 'draft'
+              : ev.status === 'closed'
+                ? 'closed'
+                : 'published',
         });
       })
       .catch((err) => setServerError(err instanceof Error ? err.message : 'Failed to load event.'))
@@ -410,6 +613,15 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
       .filter(Boolean)
       .slice(0, 6);
 
+    let bookingClosesAt: number | null = null;
+    if (values.bookingCloseDate) {
+      const timeStr = values.bookingCloseTime || '23:59';
+      const parsedTs = new Date(`${values.bookingCloseDate}T${timeStr}:00`).getTime();
+      if (Number.isFinite(parsedTs)) {
+        bookingClosesAt = parsedTs;
+      }
+    }
+
     try {
       if (mode === 'create') {
         await createEventApi({
@@ -427,6 +639,7 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
           currency: values.currency,
           highlights,
           capacity: Number(values.capacity),
+          bookingClosesAt,
           status: values.status,
         });
       } else if (eventId) {
@@ -446,10 +659,11 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
           currency: values.currency,
           highlights,
           capacity: Number(values.capacity),
+          bookingClosesAt,
           status: values.status,
         });
       }
-      navigate('/organizer/events');
+      navigate(backPath);
     } catch (err: unknown) {
       setServerError(err instanceof Error ? err.message : 'Unable to save event.');
     }
@@ -458,210 +672,276 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
   return (
     <DashboardShell
       title={mode === 'create' ? 'Create New Event' : 'Edit Event'}
-      subtitle="Upload cover photography, configure seat capacity & pricing, and publish live."
-      items={ORGANIZER_NAV}
+      subtitle="Upload cover photography, configure seat capacity, auto-close date, pricing, and live 3D seating."
+      workspaceBadge={workspaceBadge || 'Organizer Studio'}
+      items={navOverride || ORGANIZER_NAV}
     >
       {loading ? (
         <SeaturaLoader />
       ) : (
-        <form
-          onSubmit={handleSubmit(onSubmit)}
-          className="card-editorial max-w-3xl space-y-5 p-6 sm:p-8"
-        >
-          {serverError && <ErrorBanner message={serverError} />}
+        <div className="grid gap-6 xl:grid-cols-12">
+          <form
+            onSubmit={handleSubmit(onSubmit)}
+            className="card-editorial space-y-5 p-5 sm:p-8 xl:col-span-7"
+          >
+            {serverError && <ErrorBanner message={serverError} />}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-moss">Event Title</label>
-              <input
-                {...register('title')}
-                className="input-editorial mt-1.5"
-                placeholder="Hyderabad Indie Symphony Night"
-              />
-              {errors.title && (
-                <p className="mt-1 text-xs text-status-error">{errors.title.message}</p>
-              )}
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-moss">Description</label>
-              <textarea
-                rows={4}
-                {...register('description')}
-                className="input-editorial mt-1.5"
-                placeholder="Describe the experience, lineup, acoustic design, and entry instructions…"
-              />
-              {errors.description && (
-                <p className="mt-1 text-xs text-status-error">{errors.description.message}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-moss">Category</label>
-              <select {...register('category')} className="input-editorial mt-1.5">
-                {EVENT_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-moss">Fixed Seat Capacity</label>
-              <input
-                type="number"
-                min={1}
-                step={1}
-                {...register('capacity')}
-                className="input-editorial mt-1.5 tabular-nums"
-              />
-              {errors.capacity && (
-                <p className="mt-1 text-xs text-status-error">{errors.capacity.message}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-moss">
-                Ticket Price per Seat (0 = Free)
-              </label>
-              <input
-                type="number"
-                min={0}
-                step={1}
-                {...register('pricePerSeat')}
-                className="input-editorial mt-1.5 tabular-nums"
-              />
-              {errors.pricePerSeat && (
-                <p className="mt-1 text-xs text-status-error">{errors.pricePerSeat.message}</p>
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-moss">Currency</label>
-              <select {...register('currency')} className="input-editorial mt-1.5">
-                <option value="INR">INR (₹)</option>
-                <option value="USD">USD ($)</option>
-                <option value="EUR">EUR (€)</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-moss">Event Date</label>
-              <input type="date" {...register('eventDate')} className="input-editorial mt-1.5" />
-              {errors.eventDate && (
-                <p className="mt-1 text-xs text-status-error">{errors.eventDate.message}</p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-moss">Start Time</label>
-                <input type="time" {...register('startTime')} className="input-editorial mt-1.5" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-moss">End Time</label>
-                <input type="time" {...register('endTime')} className="input-editorial mt-1.5" />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-moss">Venue</label>
-              <input
-                {...register('venue')}
-                className="input-editorial mt-1.5"
-                placeholder="Shilpakala Vedika"
-              />
-              {errors.venue && (
-                <p className="mt-1 text-xs text-status-error">{errors.venue.message}</p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-moss">City</label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-moss">Event Title</label>
                 <input
-                  {...register('city')}
+                  {...register('title')}
                   className="input-editorial mt-1.5"
-                  placeholder="Hyderabad"
+                  placeholder="Hyderabad Indie Symphony Night"
                 />
+                {errors.title && (
+                  <p className="mt-1 text-xs text-status-error">{errors.title.message}</p>
+                )}
               </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-moss">Description</label>
+                <textarea
+                  rows={4}
+                  {...register('description')}
+                  className="input-editorial mt-1.5"
+                  placeholder="Describe the experience, lineup, acoustic design, and entry instructions…"
+                />
+                {errors.description && (
+                  <p className="mt-1 text-xs text-status-error">{errors.description.message}</p>
+                )}
+              </div>
+
               <div>
-                <label className="block text-xs font-medium text-moss">Country</label>
-                <input
-                  {...register('country')}
-                  className="input-editorial mt-1.5"
-                  placeholder="India"
-                />
+                <label className="block text-xs font-medium text-moss">Category</label>
+                <select {...register('category')} className="input-editorial mt-1.5">
+                  {EVENT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-moss">
-                Event Highlights (comma-separated, optional)
-              </label>
-              <input
-                {...register('highlightsText')}
-                className="input-editorial mt-1.5"
-                placeholder="Dolby Atmos Acoustic Hall, Instant QR Gate Pass, Free Parking"
-              />
-            </div>
+              <div>
+                <label className="block text-xs font-medium text-moss">Fixed Seat Capacity</label>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  {...register('capacity')}
+                  className="input-editorial mt-1.5 tabular-nums"
+                />
+                {errors.capacity && (
+                  <p className="mt-1 text-xs text-status-error">{errors.capacity.message}</p>
+                )}
+              </div>
 
-            {/* Cover Photo Upload + URL */}
-            <div className="sm:col-span-2 space-y-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 dark:border-moss-700 dark:bg-moss-900">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-moss dark:text-stone-100">
-                  Event Cover Photo (Upload from Device or Paste URL)
+              <div>
+                <label className="block text-xs font-medium text-moss">
+                  Ticket Price per Seat (0 = Free)
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-moss px-3.5 py-1.5 text-xs font-medium text-white hover:bg-moss-800 dark:bg-stone-100 dark:text-moss-950">
-                  <Upload size={13} />
-                  Upload Photo
+                <input
+                  type="number"
+                  min={0}
+                  step={1}
+                  {...register('pricePerSeat')}
+                  className="input-editorial mt-1.5 tabular-nums"
+                />
+                {errors.pricePerSeat && (
+                  <p className="mt-1 text-xs text-status-error">{errors.pricePerSeat.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-moss">Currency</label>
+                <select {...register('currency')} className="input-editorial mt-1.5">
+                  <option value="INR">INR (₹)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-moss">Event Date</label>
+                <input type="date" {...register('eventDate')} className="input-editorial mt-1.5" />
+                {errors.eventDate && (
+                  <p className="mt-1 text-xs text-status-error">{errors.eventDate.message}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-moss">Start Time</label>
+                  <input type="time" {...register('startTime')} className="input-editorial mt-1.5" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-moss">End Time</label>
+                  <input type="time" {...register('endTime')} className="input-editorial mt-1.5" />
+                </div>
+              </div>
+
+              {/* Scheduled Booking Auto-Close */}
+              <div className="sm:col-span-2 grid gap-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-moss">
+                    Auto-Close Bookings Date (optional)
+                  </label>
                   <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
+                    type="date"
+                    {...register('bookingCloseDate')}
+                    className="input-editorial mt-1.5"
                   />
-                </label>
+                  <p className="mt-1 text-[10px] text-stone-500">
+                    Event automatically closes sales after this date/time.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-moss">Auto-Close Time</label>
+                  <input
+                    type="time"
+                    {...register('bookingCloseTime')}
+                    className="input-editorial mt-1.5"
+                  />
+                </div>
               </div>
 
-              <input
-                type="text"
-                {...register('coverImage')}
-                className="input-editorial"
-                placeholder="https://... or uploaded image"
-              />
-              {uploadStatus && <p className="text-[11px] text-status-success">{uploadStatus}</p>}
-              {errors.coverImage && (
-                <p className="text-xs text-status-error">{errors.coverImage.message}</p>
-              )}
+              <div>
+                <label className="block text-xs font-medium text-moss">Venue</label>
+                <input
+                  {...register('venue')}
+                  className="input-editorial mt-1.5"
+                  placeholder="Shilpakala Vedika"
+                />
+                {errors.venue && (
+                  <p className="mt-1 text-xs text-status-error">{errors.venue.message}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-moss">City</label>
+                  <input
+                    {...register('city')}
+                    className="input-editorial mt-1.5"
+                    placeholder="Hyderabad"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-moss">Country</label>
+                  <input
+                    {...register('country')}
+                    className="input-editorial mt-1.5"
+                    placeholder="India"
+                  />
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-moss">
+                  Event Highlights (comma-separated, optional)
+                </label>
+                <input
+                  {...register('highlightsText')}
+                  className="input-editorial mt-1.5"
+                  placeholder="Dolby Atmos Acoustic Hall, Instant QR Gate Pass, Free Parking"
+                />
+              </div>
+
+              {/* Cover Photo Upload + URL */}
+              <div className="sm:col-span-2 space-y-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 dark:border-moss-700 dark:bg-moss-900">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-xs font-semibold text-moss dark:text-stone-100">
+                    Event Cover Photo (Upload from Device or Paste URL)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-moss px-3.5 py-1.5 text-xs font-medium text-white hover:bg-moss-800 dark:bg-stone-100 dark:text-moss-950">
+                    <Upload size={13} />
+                    Upload Photo
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <input
+                  type="text"
+                  {...register('coverImage')}
+                  className="input-editorial"
+                  placeholder="https://... or uploaded image"
+                />
+                {uploadStatus && <p className="text-[11px] text-status-success">{uploadStatus}</p>}
+                {errors.coverImage && (
+                  <p className="text-xs text-status-error">{errors.coverImage.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-moss">Publication Status</label>
+                <select {...register('status')} className="input-editorial mt-1.5">
+                  <option value="published">Published (Live for booking)</option>
+                  <option value="draft">Draft (Hidden)</option>
+                  <option value="closed">Closed (Sales Ended)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button type="submit" disabled={isSubmitting} className="btn-coral">
+                {isSubmitting ? 'Saving…' : mode === 'create' ? 'Create Event' : 'Save Changes'}
+              </button>
+              <Link to={backPath} className="btn-secondary">
+                Cancel
+              </Link>
+            </div>
+          </form>
+
+          {/* Live Venue & 3D Capacity Preview */}
+          <aside className="space-y-5 xl:col-span-5">
+            <div className="card-editorial overflow-hidden">
               {coverPreview && (
                 <img
                   src={coverPreview}
                   alt="Cover preview"
-                  className="h-44 w-full rounded-xl object-cover border border-stone-200"
+                  className="h-44 w-full object-cover"
                 />
               )}
+              <div className="p-5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-coral">
+                  Live Card Preview
+                </p>
+                <h3 className="mt-1 font-serif text-xl font-semibold text-moss">
+                  {watchedTitle || 'Untitled Event'}
+                </h3>
+                <p className="mt-1 text-xs text-stone-600">
+                  {watchedVenue || 'Venue'}, {watchedCity || 'City'}
+                </p>
+                <div className="mt-3 flex items-center justify-between border-t border-stone-200 pt-3 text-xs font-semibold">
+                  <span className="text-coral">
+                    {formatSeatPrice(watchedPrice, watchedCurrency)} / seat
+                  </span>
+                  <span className="tabular-nums text-moss">{watchedCap} Seats Capacity</span>
+                </div>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-moss">Publication Status</label>
-              <select {...register('status')} className="input-editorial mt-1.5">
-                <option value="published">Published (Live for booking)</option>
-                <option value="draft">Draft (Hidden)</option>
-              </select>
+            <div className="card-editorial p-4">
+              <p className="mb-3 text-xs font-semibold text-moss">
+                3D Auditorium Seating Preview ({Math.min(Math.max(1, watchedCap), 140)} rendered seats)
+              </p>
+              <EventArenaScene
+                mode="hero"
+                capacity={Math.max(1, watchedCap)}
+                availableSeats={Math.max(1, watchedCap)}
+                activeHeldSeats={0}
+                confirmedSeats={0}
+                className="h-[280px] w-full"
+              />
             </div>
-          </div>
-
-          <div className="flex gap-3 pt-2">
-            <button type="submit" disabled={isSubmitting} className="btn-coral">
-              {isSubmitting ? 'Saving…' : mode === 'create' ? 'Create Event' : 'Save Changes'}
-            </button>
-            <Link to="/organizer/events" className="btn-secondary">
-              Cancel
-            </Link>
-          </div>
-        </form>
+          </aside>
+        </div>
       )}
     </DashboardShell>
   );

@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { Building2, CreditCard, QrCode, ShieldCheck, Upload } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Building2, CreditCard, QrCode, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { EventCard, formatSeatPrice } from '@/components/events/EventCard';
@@ -40,9 +41,11 @@ import type {
   SeaturaEvent,
 } from '@/types/domain';
 import { compressImageFileToDataUrl } from '@/utils/imageUpload';
+import { getCombinedSavedIds } from '@/utils/savedEventsSession';
 
 const USER_NAV: SidebarItem[] = [
   { to: '/dashboard', label: 'Overview', icon: 'dashboard', end: true },
+  { to: '/events', label: '3D Seat Explorer', icon: 'calendar' },
   { to: '/my-holds', label: 'Active Holds', icon: 'clock' },
   { to: '/my-bookings', label: 'My Bookings', icon: 'ticket' },
   { to: '/my-payments', label: 'Payments', icon: 'booking' },
@@ -56,6 +59,16 @@ export const UserDashboardPage: React.FC = () => {
   const [holds, setHolds] = useState<SeatHold[]>([]);
   const [events, setEvents] = useState<SeaturaEvent[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [savedIds, setSavedIds] = useState<string[]>(() =>
+    getCombinedSavedIds(profile?.savedEventIds, user?.uid)
+  );
+
+  useEffect(() => {
+    const syncSaved = () => setSavedIds(getCombinedSavedIds(profile?.savedEventIds, user?.uid));
+    syncSaved();
+    window.addEventListener('seatura-saved-change', syncSaved);
+    return () => window.removeEventListener('seatura-saved-change', syncSaved);
+  }, [profile?.savedEventIds, user?.uid]);
 
   useEffect(() => {
     if (!user) return;
@@ -74,6 +87,9 @@ export const UserDashboardPage: React.FC = () => {
 
   const activeHolds = holds.filter((h) => h.status === 'active' && h.expiresAt > Date.now());
   const confirmedBookings = bookings.filter((b) => b.status === 'confirmed');
+  const cancelledBookings = bookings.filter((b) => b.status === 'cancelled');
+  const totalSpent = confirmedBookings.reduce((sum, b) => sum + Number(b.totalAmount ?? 0), 0);
+  const totalSeatsOwned = confirmedBookings.reduce((sum, b) => sum + Number(b.seatCount ?? 0), 0);
   const preferredCity = profile?.preferences?.defaultCity?.trim().toLowerCase();
   const recommended = preferredCity
     ? [
@@ -82,30 +98,142 @@ export const UserDashboardPage: React.FC = () => {
       ]
     : events;
 
+  const savedEventsList = useMemo(
+    () => events.filter((e) => savedIds.includes(e.eventId)),
+    [events, savedIds]
+  );
+
+  const navItems: SidebarItem[] = USER_NAV.map((item) =>
+    item.to === '/my-holds'
+      ? { ...item, badge: activeHolds.length }
+      : item.to === '/saved'
+        ? { ...item, badge: savedIds.length }
+        : item
+  );
+
   return (
     <DashboardShell
       title={`Welcome back, ${profile?.displayName?.split(' ')[0] || 'Guest'}`}
-      subtitle="Track your active 120-second holds, QR/Card confirmations, e-tickets, and notifications."
-      items={USER_NAV}
+      subtitle="Live overview of your 3D seat holds, QR/Card confirmations, saved favorites, and recommended experiences."
+      workspaceBadge="Attendee Hub"
+      items={navItems}
     >
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="card-editorial p-5">
-          <p className="text-xs font-medium text-stone-600">Active Holds</p>
-          <p className="mt-2 font-serif text-3xl font-semibold text-coral tabular-nums">
-            {activeHolds.length}
-          </p>
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: 'Active 120s Holds', val: activeHolds.length, cls: 'text-coral' },
+          { label: 'Confirmed Tickets', val: confirmedBookings.length, cls: 'text-status-success' },
+          { label: 'Total Spent', val: formatSeatPrice(totalSpent, 'INR'), cls: 'text-moss' },
+          { label: 'Saved Favorites', val: savedIds.length, cls: 'text-coral' },
+        ].map((kpi, idx) => (
+          <motion.div
+            key={kpi.label}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: idx * 0.05 }}
+            className="card-editorial p-4 sm:p-5"
+          >
+            <p className="text-xs font-medium text-stone-600">{kpi.label}</p>
+            <p className={`mt-2 font-serif text-2xl sm:text-3xl font-semibold tabular-nums ${kpi.cls}`}>
+              {kpi.val}
+            </p>
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Live Visual Activity Summary */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-12">
+        <div className="card-editorial p-5 sm:p-6 lg:col-span-7">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
+              Your Live Reservation Mix
+            </h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-coral/15 px-2.5 py-0.5 text-[10px] font-semibold text-coral">
+              <Sparkles size={11} /> Real-Time
+            </span>
+          </div>
+          <div className="mt-4 space-y-3 text-xs">
+            <div>
+              <div className="flex justify-between font-medium">
+                <span>Confirmed Seats Owned</span>
+                <span className="tabular-nums text-status-success font-semibold">
+                  {totalSeatsOwned} seat(s)
+                </span>
+              </div>
+              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
+                <div
+                  className="h-full rounded-full bg-status-success transition-all duration-700"
+                  style={{
+                    width: `${Math.min(100, Math.max(confirmedBookings.length > 0 ? 20 : 4, confirmedBookings.length * 25))}%`,
+                  }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between font-medium">
+                <span>Active Pending Holds</span>
+                <span className="tabular-nums text-coral font-semibold">{activeHolds.length}</span>
+              </div>
+              <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
+                <div
+                  className="h-full rounded-full bg-coral transition-all duration-700"
+                  style={{ width: `${Math.min(100, activeHolds.length * 35)}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex justify-between font-medium">
+                <span>Cancelled &amp; Refunded Bookings</span>
+                <span className="tabular-nums text-stone-500 font-semibold">
+                  {cancelledBookings.length}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="mt-5 flex flex-wrap gap-2.5">
+            <Link to="/events" className="btn-coral py-2 px-4 text-xs">
+              Pick 3D Auditorium Seats
+            </Link>
+            <Link to="/my-bookings" className="btn-secondary py-2 px-4 text-xs">
+              View E-Tickets ({confirmedBookings.length})
+            </Link>
+          </div>
         </div>
-        <div className="card-editorial p-5">
-          <p className="text-xs font-medium text-stone-600">Confirmed Bookings</p>
-          <p className="mt-2 font-serif text-3xl font-semibold text-status-success tabular-nums">
-            {confirmedBookings.length}
-          </p>
-        </div>
-        <div className="card-editorial p-5">
-          <p className="text-xs font-medium text-stone-600">Unread Notifications</p>
-          <p className="mt-2 font-serif text-3xl font-semibold text-moss tabular-nums">
-            {notifications.filter((n) => !n.read).length}
-          </p>
+
+        <div className="card-editorial p-5 sm:p-6 lg:col-span-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-serif text-lg sm:text-xl font-semibold text-moss">
+              Saved Favorites ({savedEventsList.length})
+            </h2>
+            <Link to="/saved" className="text-xs font-medium text-coral hover:underline">
+              Open all
+            </Link>
+          </div>
+          {savedEventsList.length === 0 ? (
+            <p className="mt-4 text-xs text-stone-600">
+              Tap the black heart icon on any event card to turn it pink and save it here for this
+              session and your account.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-2.5">
+              {savedEventsList.slice(0, 3).map((ev) => (
+                <Link
+                  key={ev.eventId}
+                  to={`/events/${ev.eventId}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs hover:border-coral transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-moss truncate">{ev.title}</p>
+                    <p className="text-[11px] text-stone-500">
+                      {ev.city} &bull; {ev.eventDate}
+                    </p>
+                  </div>
+                  <span className="shrink-0 font-mono font-bold text-coral tabular-nums">
+                    {formatSeatPrice(ev.pricePerSeat, ev.currency)}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -126,8 +254,13 @@ export const UserDashboardPage: React.FC = () => {
                     {hold.seatCount} seat(s) &bull; Total:{' '}
                     {formatSeatPrice(hold.totalAmount, hold.currency)} &bull; {hold.eventVenue}
                   </p>
+                  {hold.selectedSeats && hold.selectedSeats.length > 0 && (
+                    <p className="mt-1.5 font-mono text-[11px] font-semibold text-cyan-400">
+                      3D Locked Seats: {hold.selectedSeats.join(', ')}
+                    </p>
+                  )}
                 </div>
-                <div className="mt-4 flex gap-3">
+                <div className="mt-4 flex flex-wrap gap-3">
                   <Link to={`/checkout/${hold.holdId}`} className="btn-coral py-2 px-4 text-xs">
                     Proceed to QR / Card Pay
                   </Link>
@@ -260,8 +393,12 @@ export const MyHoldsPage: React.FC = () => {
                     <StatusBadge status={hold.status} />
                   </div>
                   <p className="mt-1.5 text-xs text-stone-600 tabular-nums">
-                    {hold.seatCount} seat(s) &bull; {formatSeatPrice(hold.totalAmount, hold.currency)}{' '}
-                    &bull; {hold.eventDate} &bull; {hold.eventVenue}
+                    {hold.seatCount} seat(s)
+                    {hold.selectedSeats && hold.selectedSeats.length > 0
+                      ? ` (${hold.selectedSeats.join(', ')})`
+                      : ''}{' '}
+                    &bull; {formatSeatPrice(hold.totalAmount, hold.currency)} &bull; {hold.eventDate}{' '}
+                    &bull; {hold.eventVenue}
                   </p>
                 </div>
 
@@ -412,7 +549,12 @@ export const CheckoutHoldPage: React.FC = () => {
           <div className="mt-6 space-y-3 border-t border-stone-200 pt-4 text-sm tabular-nums">
             <div className="flex justify-between">
               <span className="text-stone-600">Held Seats</span>
-              <span className="font-semibold text-moss">{hold.seatCount}</span>
+              <span className="font-semibold text-moss">
+                {hold.seatCount}
+                {hold.selectedSeats && hold.selectedSeats.length > 0
+                  ? ` (${hold.selectedSeats.join(', ')})`
+                  : ''}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-stone-600">Price per Seat</span>
@@ -657,8 +799,12 @@ export const MyBookingsPage: React.FC = () => {
                   {b.eventTitle || b.eventId}
                 </h3>
                 <p className="mt-1 text-xs text-stone-600 tabular-nums">
-                  {b.seatCount} seat(s) &bull; {formatSeatPrice(b.totalAmount, b.currency)} &bull;{' '}
-                  {b.eventDate} {b.eventStartTime} &bull; {b.eventVenue}, {b.eventCity}
+                  {b.seatCount} seat(s)
+                  {b.seatLabels && b.seatLabels.length > 0
+                    ? ` (${b.seatLabels.join(', ')})`
+                    : ''}{' '}
+                  &bull; {formatSeatPrice(b.totalAmount, b.currency)} &bull; {b.eventDate}{' '}
+                  {b.eventStartTime} &bull; {b.eventVenue}, {b.eventCity}
                 </p>
               </div>
 
@@ -827,7 +973,12 @@ export const BookingDetailPage: React.FC = () => {
           <div className="space-y-3 text-sm sm:col-span-7">
             <div className="flex justify-between">
               <span className="text-stone-600">Reserved Seats</span>
-              <span className="font-semibold text-moss tabular-nums">{booking.seatCount}</span>
+              <span className="font-semibold text-moss tabular-nums">
+                {booking.seatCount}
+                {booking.seatLabels && booking.seatLabels.length > 0
+                  ? ` (${booking.seatLabels.join(', ')})`
+                  : ''}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-stone-600">Total Paid</span>
@@ -1124,9 +1275,19 @@ export const ProfilePage: React.FC = () => {
 };
 
 export const SavedEventsPage: React.FC = () => {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const [events, setEvents] = useState<SeaturaEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savedIds, setSavedIds] = useState<string[]>(() =>
+    getCombinedSavedIds(profile?.savedEventIds, user?.uid)
+  );
+
+  useEffect(() => {
+    const syncSaved = () => setSavedIds(getCombinedSavedIds(profile?.savedEventIds, user?.uid));
+    syncSaved();
+    window.addEventListener('seatura-saved-change', syncSaved);
+    return () => window.removeEventListener('seatura-saved-change', syncSaved);
+  }, [profile?.savedEventIds, user?.uid]);
 
   useEffect(() => {
     const unsub = subscribePublishedEvents(
@@ -1139,13 +1300,14 @@ export const SavedEventsPage: React.FC = () => {
     return unsub;
   }, []);
 
-  const savedSet = new Set(profile?.savedEventIds || []);
+  const savedSet = new Set(savedIds);
   const savedEvents = events.filter((e) => savedSet.has(e.eventId));
 
   return (
     <DashboardShell
       title="Saved Events"
-      subtitle="Your bookmarked concerts, summits, and workshops."
+      subtitle="Your bookmarked concerts, summits, and workshops saved for this session & account."
+      workspaceBadge="Attendee Hub"
       items={USER_NAV}
     >
       {loading ? (
