@@ -100,17 +100,29 @@ export const OrganizerDashboardPage: React.FC = () => {
         <ErrorBanner message={error || 'Unable to load organizer metrics.'} onRetry={() => load()} />
       ) : (
         <div className="space-y-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-300">
-              <input
-                type="checkbox"
-                checked={autoRefresh}
-                onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="h-4 w-4 accent-coral"
-              />
-              Live Sync (15s)
-            </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50/80 px-4 py-3 dark:border-moss-800 dark:bg-moss-900/70">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-stone-600 dark:text-stone-300">
+                <input
+                  type="checkbox"
+                  checked={autoRefresh}
+                  onChange={(e) => setAutoRefresh(e.target.checked)}
+                  className="h-4 w-4 accent-coral"
+                />
+                Live Sync (15s)
+              </label>
+              <span className="hidden h-4 w-px bg-stone-300 dark:bg-moss-700 sm:inline-block" />
+              <span className="text-xs text-stone-500 dark:text-stone-400">
+                {data.metrics.publishedEvents} Published &bull; {data.metrics.activeHeldSeats} Live Hold(s)
+              </span>
+            </div>
             <div className="flex flex-wrap gap-2">
+              <Link to="/organizer/bookings" className="btn-secondary py-2 px-3.5 text-xs">
+                Gate Check-In
+              </Link>
+              <Link to="/organizer/analytics" className="btn-secondary py-2 px-3.5 text-xs">
+                Analytics
+              </Link>
               <button
                 type="button"
                 onClick={() => load()}

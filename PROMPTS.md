@@ -185,6 +185,24 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Switched the animated wave stroke reveal to `strokeDasharray` / `strokeDashoffset` + `opacity` animation, and added automated render verification in `tests/unit/pagesAndFlows.test.tsx`.
 - **How the correction was tested:**
   - Verified full TypeScript + Vite build (`npm run build`), unit suite (`npm run test:unit`), and live Vite + Firebase emulator endpoints.
+- **Commit reference:** `05c6cec` (`feat: Solaris animated 3D isometric dashboards and architectural hero showcase`)
+
+---
+
+## Entry 11 — 3D Cinema & Concert Hall (`Seat` POV & `Hall` Panorama) & Role Dashboard Telemetry Upgrades
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Replace the standard auditorium view across Landing Hero and Event Detail pages with an interactive 3D Hall featuring `[Seat]` first-person POV and `[Hall]` panorama toggles (with seat switcher pills, pointer drag look-around, `[Face the screen]`, `[Preview stage]`, fullscreen toggle, and `Your Seat Sightline` telemetry), and upgrade all three role Overview dashboards with an embedded 3D Hall / Seat Flow viewer and quick-action command strips.
+- **What the AI generated:**
+  - `CinemaAuditoriumHallModel` (WebGL) + `CinemaHall3DExperience` (universal CSS-3D perspective engine) + `CameraRig` in `src/components/three/EventArenaScene.tsx`, set as the default view on `EventDetailPage` (`defaultView="3d"`) and `HomePage` Hero.
+  - Upgraded `SolarisDashboardVisual.tsx` hero canvas with an atmospheric 3D Auditorium Hall + toggleable `3D Hall | Seat Flow` tabs, plus enhanced role command headers and KPI summaries in `UserDashboardPage`, `OrganizerDashboardPage`, and `AdminDashboardPage`.
+- **What was wrong or incomplete:**
+  - Initial `UserPages.tsx` edit referenced `Sparkles` badge icon after an earlier cleanup had trimmed that icon import, and `pagesAndFlows.test.tsx` still expected the previous `3D Venue Engine Live` label.
+- **What was changed manually:**
+  - Restored `Sparkles` import in `UserPages.tsx` and updated `tests/unit/pagesAndFlows.test.tsx` to assert `3D Stage Experience`.
+- **How the correction was tested:**
+  - Built frontend (`tsc -b && vite build`), executed `npm run test:unit`, and verified live Vite (`http://localhost:5173`) + seeded Firebase emulators.
 - **Commit reference:** Pending commit on `master`.
 
 

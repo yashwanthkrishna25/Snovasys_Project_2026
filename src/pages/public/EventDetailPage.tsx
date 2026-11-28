@@ -230,21 +230,22 @@ export const EventDetailPage: React.FC = () => {
             )}
           </section>
 
-          <section className="card-editorial p-6 sm:p-8">
+              <section className="card-editorial p-6 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-serif text-2xl font-semibold text-moss">
-                  Interactive 2D Map &amp; 3D Seat Selector
+                  3D Auditorium Hall &amp; First-Person Seat View
                 </h2>
                 <p className="mt-1 text-xs text-stone-600">
-                  Switch seamlessly between 2D Theater Map and 3D Auditorium View. Click open seats
-                  to lock them atomically for 120 seconds.
+                  Preview your exact first-person view from any seat, inspect the full 3D Hall, or
+                  switch to 2D Theater Map to lock seats atomically for 120s.
                 </p>
               </div>
             </div>
             <div className="mt-5">
               <EventArenaScene
                 mode="detail"
+                eventTitle={event.title}
                 capacity={event.capacity}
                 availableSeats={availableSeats}
                 activeHeldSeats={event.activeHeldSeats}
@@ -253,10 +254,10 @@ export const EventDetailPage: React.FC = () => {
                 confirmedSeatIds={event.confirmedSeatIds ?? []}
                 selectedSeats={selectedSeats}
                 interactive={!bookingClosed && availableSeats > 0}
-                defaultView="2d"
+                defaultView="3d"
                 onToggleSeat={handleToggleSeat}
                 onQuickPickBest={handleAutoPickSeats}
-                className="h-[360px] w-full sm:h-[430px]"
+                className="h-[390px] w-full sm:h-[460px]"
               />
             </div>
           </section>

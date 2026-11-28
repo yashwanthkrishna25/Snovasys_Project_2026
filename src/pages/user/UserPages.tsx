@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { motion } from 'framer-motion';
-import { Building2, CreditCard, QrCode, ShieldCheck, Upload } from 'lucide-react';
+import { Building2, CreditCard, QrCode, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { EventCard, formatSeatPrice } from '@/components/events/EventCard';
@@ -114,16 +114,58 @@ export const UserDashboardPage: React.FC = () => {
   return (
     <DashboardShell
       title={`Welcome back, ${profile?.displayName?.split(' ')[0] || 'Guest'}`}
-      subtitle="Live overview of your 3D seat holds, QR/Card confirmations, saved favorites, and recommended experiences."
+      subtitle="Live overview of your 3D seat holds, QR/Card confirmations, saved favorites, and personalized seat picks."
       workspaceBadge="Attendee Hub"
       items={navItems}
     >
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50/80 px-4 py-3 dark:border-moss-800 dark:bg-moss-900/70">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-coral/15 px-3 py-1 font-semibold text-coral">
+            <Sparkles size={12} /> Preferred City: {profile?.preferences?.defaultCity || 'All Cities'}
+          </span>
+          <span className="text-stone-500 dark:text-stone-400">
+            {recommended.length} live event(s) available for instant 3D Hall inspection
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/events" className="btn-coral py-1.5 px-3.5 text-xs">
+            Explore 3D Halls
+          </Link>
+          <Link to="/my-holds" className="btn-secondary py-1.5 px-3.5 text-xs">
+            Active Holds ({activeHolds.length})
+          </Link>
+          <Link to="/my-bookings" className="btn-secondary py-1.5 px-3.5 text-xs">
+            My QR Passes ({confirmedBookings.length})
+          </Link>
+        </div>
+      </div>
+
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Active 120s Holds', val: activeHolds.length, cls: 'text-coral' },
-          { label: 'Confirmed Tickets', val: confirmedBookings.length, cls: 'text-status-success' },
-          { label: 'Total Spent', val: formatSeatPrice(totalSpent, 'INR'), cls: 'text-moss' },
-          { label: 'Saved Favorites', val: savedIds.length, cls: 'text-coral' },
+          {
+            label: 'Active 120s Holds',
+            val: activeHolds.length,
+            sub: activeHolds.length > 0 ? 'Complete checkout before expiry' : 'No pending checkout locks',
+            cls: 'text-coral',
+          },
+          {
+            label: 'Confirmed Tickets',
+            val: confirmedBookings.length,
+            sub: `${totalSeatsOwned} guaranteed seat(s)`,
+            cls: 'text-status-success',
+          },
+          {
+            label: 'Total Spent',
+            val: formatSeatPrice(totalSpent, 'INR'),
+            sub: '100% refundable before closing',
+            cls: 'text-moss',
+          },
+          {
+            label: 'Saved Favorites',
+            val: savedIds.length,
+            sub: 'Synced across browser sessions',
+            cls: 'text-coral',
+          },
         ].map((kpi, idx) => (
           <motion.div
             key={kpi.label}
@@ -136,6 +178,7 @@ export const UserDashboardPage: React.FC = () => {
             <p className={`mt-2 font-serif text-2xl sm:text-3xl font-semibold tabular-nums ${kpi.cls}`}>
               {kpi.val}
             </p>
+            <p className="mt-1 text-[11px] text-stone-500 truncate">{kpi.sub}</p>
           </motion.div>
         ))}
       </div>

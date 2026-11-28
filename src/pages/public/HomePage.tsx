@@ -291,11 +291,12 @@ export const HomePage: React.FC = () => {
             <div className="relative rounded-3xl border border-stone-200 bg-white p-2.5 shadow-card-hover dark:border-moss-700 dark:bg-moss-950">
               <EventArenaScene
                 mode="hero"
+                eventTitle={events[0]?.title || 'SEATURA Live Auditorium Hall'}
                 capacity={liveStats.totalCapacity > 0 ? liveStats.totalCapacity : 120}
                 availableSeats={liveStats.openSeats > 0 ? liveStats.openSeats : 82}
                 activeHeldSeats={liveStats.heldSeats}
                 confirmedSeats={liveStats.confirmedSeats > 0 ? liveStats.confirmedSeats : 28}
-                className="h-[360px] w-full sm:h-[440px]"
+                className="h-[370px] w-full sm:h-[445px]"
               />
             </div>
           </motion.div>

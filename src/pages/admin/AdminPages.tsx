@@ -115,11 +115,30 @@ export const AdminDashboardPage: React.FC = () => {
         <ErrorBanner message={error || 'Failed to load dashboard.'} onRetry={load} />
       ) : (
         <div className="space-y-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-coral/15 px-3 py-1 text-xs font-semibold text-coral">
-              <Activity size={13} /> Platform Command Telemetry
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50/80 px-4 py-3 dark:border-moss-800 dark:bg-moss-900/70">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-coral/15 px-3 py-1 text-xs font-semibold text-coral">
+                <Activity size={13} /> Platform Command Telemetry
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
+                  data.inventoryExceptions.length === 0
+                    ? 'bg-status-success/15 text-status-success'
+                    : 'bg-status-error/15 text-status-error'
+                }`}
+              >
+                {data.inventoryExceptions.length === 0
+                  ? 'G1–G5 Books Reconciled'
+                  : `${data.inventoryExceptions.length} Inventory Alert(s)`}
+              </span>
+            </div>
             <div className="flex flex-wrap gap-2">
+              <Link to="/admin/users" className="btn-secondary py-2 px-3.5 text-xs">
+                Users &amp; Roles
+              </Link>
+              <Link to="/admin/inventory" className="btn-secondary py-2 px-3.5 text-xs">
+                Audit Books
+              </Link>
               <button
                 type="button"
                 onClick={load}

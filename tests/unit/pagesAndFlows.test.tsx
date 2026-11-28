@@ -164,7 +164,7 @@ describe('SEATURA UI Components & Route Pages', () => {
       </>
     );
 
-    expect(screen.getByText(/3D Venue Engine Live/i)).toBeInTheDocument();
+    expect(screen.getByText(/3D Stage Experience/i)).toBeInTheDocument();
     expect(screen.getByText(/Organizer Hub/i)).toBeInTheDocument();
     expect(screen.getByText(/₹7,193/i)).toBeInTheDocument();
     expect(screen.getByText(/Booking confirmed/i)).toBeInTheDocument();
