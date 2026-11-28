@@ -109,8 +109,43 @@ export async function chatAssistantApi(payload: {
   message: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   currentPath?: string;
-}): Promise<{ reply: string; model: string }> {
+}): Promise<{
+  reply: string;
+  model: string;
+  suggestedActions?: Array<{ label: string; to: string }>;
+}> {
   return callCloudFunction('chatAssistant', payload);
+}
+
+export async function toggleSavedEventApi(
+  eventId: string
+): Promise<{ savedEventIds: string[]; saved: boolean }> {
+  return callCloudFunction('toggleSavedEvent', { eventId });
+}
+
+export async function verifyTicketCheckInApi(
+  bookingReference: string
+): Promise<{ booking: Booking; alreadyCheckedIn: boolean }> {
+  return callCloudFunction('verifyTicketCheckIn', { bookingReference });
+}
+
+export async function broadcastNotificationApi(payload: {
+  title: string;
+  message: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+  targetRole: 'all' | 'user' | 'organizer';
+}): Promise<{ sentCount: number }> {
+  return callCloudFunction('broadcastNotification', payload);
+}
+
+export async function reconcileAllEventsApi(
+  applyFix = false
+): Promise<InventoryReconciliationRow[]> {
+  const { reports } = await callCloudFunction<
+    { applyFix: boolean },
+    { reports: InventoryReconciliationRow[] }
+  >('reconcileAllEvents', { applyFix });
+  return reports;
 }
 
 export async function getMyHoldsApi(): Promise<{ holds: SeatHold[]; serverTime: number }> {

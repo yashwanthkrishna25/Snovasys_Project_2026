@@ -115,5 +115,22 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Consolidated all 30 backend RPCs behind one dynamic Vercel Serverless endpoint (`api/rpc/[fn].ts`) plus one cron handler (`api/cron/expire-holds.ts`), keeping `GROQ_API_KEY` and `FIREBASE_SERVICE_ACCOUNT_JSON` strictly server-side.
 - **How the correction was tested:**
   - Verified `CountdownTimer` single-shot expiry (`onExpired` called once), `EventCard` pricing/availability, and `SeaturaLogo` unique gradient IDs via `npm run test:unit`, plus full production build and emulator integration/security suites.
-- **Commit reference:** `feat: add QR checkout payments, photo upload, location search, and role-aware Groq AI`
+- **Commit reference:** `5d86bfa` (`feat: add QR checkout payments, photo upload, location search, and role-aware Groq AI`)
+
+---
+
+## Entry 7 — Dark/Light Theme, 2-Role Self-Registration Guard & Gate Ticket Check-In
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Add complete Dark & Light mode support across all pages, allow Google account selection on Login, allow choosing between Attendee (`user`) and Event Organizer (`organizer`) at Signup while blocking admin self-assignment, and add Organizer gate check-in verification, saved events, CSV exports, and Admin bulk reconciliation & broadcast notifications.
+- **What the AI generated:**
+  - `ThemeContext.tsx`, `exportCsv.ts`, `SavedEventsPage`, `verifyTicketCheckIn`, `broadcastNotification`, `reconcileAllEvents`, `toggleSavedEvent`, and updated `EventCard` (`useAuth()` heart toggle).
+- **What was wrong or incomplete:**
+  - Adding `useAuth()` inside `EventCard.tsx` initially broke the existing unit test in `tests/unit/pagesAndFlows.test.tsx` unless `EventCard` was wrapped in `<AuthProvider>`, and `registerUserProfile` had to ensure `requestedRole` strictly validates `z.enum(['user', 'organizer'])` and only applies on initial document creation so existing users signing in with Google cannot overwrite their role.
+- **What was changed manually:**
+  - Restricted `requestedRole` in `registerUserProfile` (`api/_lib/rpcDispatcher.ts` and `functions/src/auth/authHandlers.ts`) to `z.enum(['user', 'organizer'])` on new account creation only, updated `EventCard` unit test wrapper with `<AuthProvider>`, and added emulator assertions proving `requestedRole: 'admin'` is rejected and `verifyTicketCheckIn` enforces organizer ownership and idempotency.
+- **How the correction was tested:**
+  - Ran `cd functions && npm run build`, `tsc --noEmit` on `api/`, `npm run build`, `npm run test:unit` (all passing), and `npm run test:emulators` (all passing).
+- **Commit reference:** `feat: add dark/light theme, 2-role signup, gate check-in, saved events, and advanced dashboards`
 

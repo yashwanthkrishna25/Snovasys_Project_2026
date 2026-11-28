@@ -44,6 +44,7 @@ export interface UserProfile {
   role: UserRole;
   status: UserStatus;
   emailVerified: boolean;
+  savedEventIds?: string[];
   preferences?: UserPreferences;
   createdAt: string | number;
   updatedAt: string | number;
@@ -114,6 +115,8 @@ export interface Booking {
   paymentStatus?: PaymentStatus;
   transactionRef?: string;
   status: BookingStatus;
+  checkedInAt?: number | null;
+  checkedInBy?: string | null;
   idempotencyKeyHash: string;
   createdAt: number;
   confirmedAt: number;

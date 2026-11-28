@@ -1,7 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Heart } from 'lucide-react';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { StatusBadge } from '@/components/ui/UIPrimitives';
+import { useAuth } from '@/contexts/AuthContext';
+import { toggleSavedEventApi } from '@/services/booking/bookingService';
 import type { SeaturaEvent } from '@/types/domain';
 
 export function formatSeatPrice(price?: number, currency = 'INR'): string {
@@ -12,6 +15,10 @@ export function formatSeatPrice(price?: number, currency = 'INR'): string {
 }
 
 export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
+  const { user, profile, refreshProfile } = useAuth();
+  const [savingHeart, setSavingHeart] = useState(false);
+
+  const isSaved = Boolean(profile?.savedEventIds?.includes(event.eventId));
   const available = Math.max(
     0,
     event.capacity - (event.activeHeldSeats ?? 0) - (event.confirmedSeats ?? 0)
@@ -25,6 +32,18 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
           )
         )
       : 0;
+
+  const handleToggleSave = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!user || savingHeart) return;
+    setSavingHeart(true);
+    try {
+      await toggleSavedEventApi(event.eventId);
+      await refreshProfile();
+    } finally {
+      setSavingHeart(false);
+    }
+  };
 
   return (
     <article className="card-editorial group flex flex-col overflow-hidden hover:-translate-y-1 hover:shadow-card-hover">
@@ -44,7 +63,21 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
             {formatSeatPrice(event.pricePerSeat, event.currency)}
           </span>
         </div>
-        <div className="absolute right-3.5 top-3.5">
+        <div className="absolute right-3.5 top-3.5 flex items-center gap-2">
+          {user && (
+            <button
+              type="button"
+              onClick={handleToggleSave}
+              disabled={savingHeart}
+              aria-label={isSaved ? 'Remove from saved events' : 'Save event'}
+              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-moss shadow-sm transition-transform hover:scale-110"
+            >
+              <Heart
+                size={14}
+                className={isSaved ? 'fill-coral text-coral' : 'text-moss'}
+              />
+            </button>
+          )}
           <StatusBadge status={event.status} className="bg-white/95" />
         </div>
         <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-xs text-stone-100">
@@ -59,10 +92,10 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
       </div>
 
       <div className="flex flex-1 flex-col p-5">
-        <h3 className="font-serif text-xl font-semibold text-moss line-clamp-2 group-hover:text-coral transition-colors">
+        <h3 className="font-serif text-xl font-semibold text-moss dark:text-stone-100 line-clamp-2 group-hover:text-coral transition-colors">
           {event.title}
         </h3>
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-600">
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400">
           <SeaturaIcon name="location" size={14} className="text-coral shrink-0" />
           <span className="truncate">
             {event.venue}, {event.city}
@@ -71,13 +104,13 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
 
         {/* Live utilization bar */}
         <div className="mt-4">
-          <div className="mb-1.5 flex items-center justify-between text-[11px] text-stone-600 tabular-nums">
+          <div className="mb-1.5 flex items-center justify-between text-[11px] text-stone-600 dark:text-stone-400 tabular-nums">
             <span>
               Confirmed: {event.confirmedSeats} &bull; Held: {event.activeHeldSeats}
             </span>
             <span>{fillPct}% reserved</span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
             <div
               className="h-full rounded-full bg-coral transition-all duration-500"
               style={{ width: `${fillPct}%` }}
@@ -85,8 +118,10 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
           </div>
         </div>
 
-        <div className="mt-5 flex items-center justify-between border-t border-stone-200 pt-4">
-          <span className="text-xs text-stone-600 truncate pr-2">By {event.organizerName}</span>
+        <div className="mt-5 flex items-center justify-between border-t border-stone-200 pt-4 dark:border-moss-800">
+          <span className="text-xs text-stone-600 dark:text-stone-400 truncate pr-2">
+            By {event.organizerName}
+          </span>
           <Link to={`/events/${event.eventId}`} className="btn-primary py-2 px-4 text-xs shrink-0">
             View Details
           </Link>

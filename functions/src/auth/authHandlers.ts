@@ -7,7 +7,9 @@ import { auth, db } from '../utils/firebase';
 
 const registerProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(80),
-  photoURL: z.string().trim().url().nullable().optional(),
+  photoURL: z.string().trim().nullable().optional(),
+  // Allow only 'user' or 'organizer' on self-registration — never 'admin'
+  requestedRole: z.enum(['user', 'organizer']).optional().default('user'),
 });
 
 const updateProfileSchema = z.object({
@@ -54,15 +56,16 @@ export const registerUserProfile = onCall(async (request) => {
     return { profile: data };
   }
 
-  // Strictly enforce default role "user" — ignore any client-supplied role/admin flags
+  const assignedRole = parsed.data.requestedRole === 'organizer' ? 'organizer' : 'user';
   const profile = {
     uid,
     displayName: parsed.data.displayName,
     email: (request.auth.token.email as string) || '',
     photoURL: parsed.data.photoURL ?? null,
-    role: 'user',
+    role: assignedRole,
     status: 'active',
     emailVerified: Boolean(request.auth.token.email_verified),
+    savedEventIds: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -71,19 +74,37 @@ export const registerUserProfile = onCall(async (request) => {
 
   const existingClaims = (await auth.getUser(uid)).customClaims ?? {};
   if (!existingClaims.role) {
-    await auth.setCustomUserClaims(uid, { ...existingClaims, role: 'user' });
+    await auth.setCustomUserClaims(uid, { ...existingClaims, role: assignedRole });
   }
 
   await writeAuditLog({
     action: 'USER_REGISTERED',
     actorId: uid,
-    actorRole: 'user',
+    actorRole: assignedRole,
     resourceType: 'user',
     resourceId: uid,
-    metadata: { email: profile.email },
+    metadata: { email: profile.email, role: assignedRole },
   });
 
   return { profile };
+});
+
+export const toggleSavedEvent = onCall(async (request) => {
+  const ctx = await requireAuth(request);
+  const eventId = typeof request.data?.eventId === 'string' ? request.data.eventId : '';
+  if (!eventId) fail('invalid-argument', 'eventId is required.');
+
+  const userRef = db.collection('users').doc(ctx.uid);
+  const snap = await userRef.get();
+  const currentSaved = Array.isArray(snap.data()?.savedEventIds)
+    ? (snap.data()?.savedEventIds as string[])
+    : [];
+  const exists = currentSaved.includes(eventId);
+  const nextSaved = exists
+    ? currentSaved.filter((id) => id !== eventId)
+    : [...currentSaved, eventId];
+  await userRef.update({ savedEventIds: nextSaved, updatedAt: Date.now() });
+  return { savedEventIds: nextSaved, saved: !exists };
 });
 
 export const getUserProfile = onCall(async (request) => {

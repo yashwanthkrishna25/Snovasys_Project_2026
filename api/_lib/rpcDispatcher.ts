@@ -132,13 +132,17 @@ async function runGroqAssistant(params: {
   roleLabel: 'guest' | UserRole;
   uid: string | null;
   currentPath?: string;
-}): Promise<{ reply: string; model: string }> {
+}): Promise<{
+  reply: string;
+  model: string;
+  suggestedActions: Array<{ label: string; to: string }>;
+}> {
   // Fetch live safe published events summary so assistant gives grounded answers
   const eventsSnap = await adminDb
     .collection('events')
     .where('status', '==', 'published')
     .orderBy('eventDate', 'asc')
-    .limit(12)
+    .limit(15)
     .get();
   const eventsList = eventsSnap.docs.map((d) => {
     const e = d.data();
@@ -150,6 +154,10 @@ async function runGroqAssistant(params: {
       e.capacity ?? 0
     )}`;
   });
+
+  const citiesInDb = Array.from(
+    new Set(eventsSnap.docs.map((d) => String(d.data().city ?? '')).filter(Boolean))
+  );
 
   let roleStats = 'Role: Public Guest (not signed in).';
   if (params.uid && params.roleLabel === 'user') {
@@ -174,23 +182,57 @@ async function runGroqAssistant(params: {
     );
     roleStats = `Role: Event Organizer. Managed events: ${orgEventsSnap.size}. Confirmed seats across events: ${confirmed}/${totalSeats}.`;
   } else if (params.uid && params.roleLabel === 'admin') {
-    const [uSnap, eSnap, bSnap] = await Promise.all([
+    const [uSnap, eSnap, bSnap, pSnap] = await Promise.all([
       adminDb.collection('users').get(),
       adminDb.collection('events').get(),
       adminDb.collection('bookings').get(),
+      adminDb.collection('payments').get(),
     ]);
-    roleStats = `Role: Platform Administrator (full access). Users: ${uSnap.size}, Events: ${eSnap.size}, Bookings: ${bSnap.size}.`;
+    roleStats = `Role: Platform Administrator (full access). Users: ${uSnap.size}, Events: ${eSnap.size}, Bookings: ${bSnap.size}, Payments: ${pSnap.size}.`;
   }
+
+  // Deterministic role & query-aware navigation chips
+  const suggestedActions: Array<{ label: string; to: string }> = [];
+  const lower = params.message.toLowerCase();
+  for (const c of citiesInDb) {
+    if (lower.includes(c.toLowerCase())) {
+      suggestedActions.push({ label: `Explore ${c} Events`, to: `/events?location=${encodeURIComponent(c)}` });
+    }
+  }
+  if (params.roleLabel === 'admin') {
+    suggestedActions.push(
+      { label: 'Inventory Reconciliation', to: '/admin/inventory' },
+      { label: 'Payments Ledger', to: '/admin/payments' }
+    );
+  } else if (params.roleLabel === 'organizer') {
+    suggestedActions.push(
+      { label: 'Create Event', to: '/organizer/events/create' },
+      { label: 'Organizer Payments', to: '/organizer/payments' }
+    );
+  } else if (params.roleLabel === 'user') {
+    suggestedActions.push(
+      { label: 'Active Holds', to: '/my-holds' },
+      { label: 'My Bookings', to: '/my-bookings' }
+    );
+  } else {
+    suggestedActions.push(
+      { label: 'Browse All Events', to: '/events' },
+      { label: 'Sign In / Sign Up', to: '/register' }
+    );
+  }
+  const dedupedActions = suggestedActions.slice(0, 3);
 
   const systemPrompt = [
     'You are SEATURA Concierge, the intelligent AI assistant inside the SEATURA 3D Event Discovery & Concurrency-Safe Booking Platform.',
     roleStats,
     params.currentPath ? `Current page: ${params.currentPath}` : '',
     'Platform guarantees: (G1) Zero overselling via serialized Firestore transactions on events/{eventId}, (G2) 120-second temporary holds with auto-expiration & lazy cleanup, (G3) Idempotent confirmation via deterministic sha256 idempotencyKeys, (G4) Server-side ownership & RBAC checks, (G5) Exact inventory reconciliation available = capacity - activeHeldSeats - confirmedSeats.',
-    'Checkout supports UPI/QR Code, Credit/Debit Card, and NetBanking/Wallet simulated payments (or Free tickets).',
+    'Checkout supports UPI/QR Code, Credit/Debit Card, and NetBanking simulated payments (or Free tickets), generating a Gate Entry QR pass.',
+    'Organizers can upload cover photos, set prices, manage bookings, verify attendee QR/booking codes at check-in, and inspect payments.',
+    'Admins manage all users/organizers, events, bookings, payment ledgers, inventory reconciliation, broadcast notifications, audit logs, and global settings.',
     'Currently published live events:',
     eventsList.length > 0 ? eventsList.join('\n') : 'No published events yet.',
-    'Give concise, accurate, actionable guidance tailored to the user’s exact role. If they ask about events in a city (e.g. Hyderabad, Bengaluru, Mumbai), list matching published events from above or tell them how to search on /events?location=<city>. Never invent fake events or leak private user IDs.',
+    'Give concise, clear, step-by-step guidance tailored to the user’s exact role. If they ask about events in a city (e.g. Hyderabad, Bengaluru, Mumbai), list matching published events from above. Never invent fake events or expose user IDs.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -199,9 +241,10 @@ async function runGroqAssistant(params: {
   if (!apiKey) {
     return {
       model: 'local-fallback',
+      suggestedActions: dedupedActions,
       reply: `SEATURA Assistant (${params.roleLabel.toUpperCase()} mode): I found ${
         eventsList.length
-      } live published event(s). You can filter by city on /events (e.g., /events?location=Hyderabad), reserve seats for a 120-second hold, and confirm using QR/UPI or Card checkout. (Configure GROQ_API_KEY in server environment variables to enable full Groq LLM responses.)`,
+      } live published event(s). You can filter by city on /events (e.g., /events?location=Hyderabad), reserve seats for a 120-second hold, and confirm using QR/UPI or Card checkout.`,
     };
   }
 
@@ -221,7 +264,7 @@ async function runGroqAssistant(params: {
       model: 'llama-3.3-70b-versatile',
       messages,
       temperature: 0.4,
-      max_tokens: 450,
+      max_tokens: 500,
     }),
   });
 
@@ -230,9 +273,8 @@ async function runGroqAssistant(params: {
     console.error('[Groq API error]', response.status, errText);
     return {
       model: 'fallback',
-      reply: `I could not reach Groq right now (${response.status}), but here is live info: ${
-        eventsList.length
-      } published event(s) are open. Visit /events to filter by city or ask again in a moment.`,
+      suggestedActions: dedupedActions,
+      reply: `I could not reach Groq right now (${response.status}), but ${eventsList.length} published event(s) are live right now. Use the quick links below to jump directly where you need!`,
     };
   }
 
@@ -242,6 +284,7 @@ async function runGroqAssistant(params: {
   };
   return {
     model: payload.model || 'llama-3.3-70b-versatile',
+    suggestedActions: dedupedActions,
     reply:
       payload.choices?.[0]?.message?.content?.trim() ||
       'How can I help with your SEATURA reservations today?',
@@ -263,6 +306,8 @@ export async function dispatchRpc(
         .object({
           displayName: z.string().trim().min(2).max(80),
           photoURL: z.string().trim().nullable().optional(),
+          // Strictly allow ONLY 'user' or 'organizer' on self-registration — never 'admin'
+          requestedRole: z.enum(['user', 'organizer']).optional().default('user'),
         })
         .safeParse(data);
       if (!parsed.success) {
@@ -276,15 +321,17 @@ export async function dispatchRpc(
         return { profile: existing.data() };
       }
 
+      const assignedRole: UserRole = parsed.data.requestedRole === 'organizer' ? 'organizer' : 'user';
       const now = Date.now();
       const profile = {
         uid,
         displayName: parsed.data.displayName,
         email: decoded.email || '',
         photoURL: parsed.data.photoURL ?? null,
-        role: 'user',
+        role: assignedRole,
         status: 'active',
         emailVerified: Boolean(decoded.email_verified),
+        savedEventIds: [],
         preferences: {
           defaultCity: '',
           phone: '',
@@ -298,17 +345,145 @@ export async function dispatchRpc(
       await userRef.set(profile);
       const userRec = await adminAuth.getUser(uid);
       if (!userRec.customClaims?.role) {
-        await adminAuth.setCustomUserClaims(uid, { ...(userRec.customClaims ?? {}), role: 'user' });
+        await adminAuth.setCustomUserClaims(uid, {
+          ...(userRec.customClaims ?? {}),
+          role: assignedRole,
+        });
       }
       await writeAuditLog({
         action: 'USER_REGISTERED',
         actorId: uid,
-        actorRole: 'user',
+        actorRole: assignedRole,
         resourceType: 'user',
         resourceId: uid,
-        metadata: { email: profile.email },
+        metadata: { email: profile.email, role: assignedRole },
       });
       return { profile };
+    }
+
+    case 'toggleSavedEvent': {
+      const ctx = await requireAuth(authHeader);
+      const eventId = typeof data.eventId === 'string' ? data.eventId : '';
+      if (!eventId) fail('invalid-argument', 'eventId is required.');
+      const userRef = adminDb.collection('users').doc(ctx.uid);
+      const snap = await userRef.get();
+      const currentSaved = Array.isArray(snap.data()?.savedEventIds)
+        ? (snap.data()?.savedEventIds as string[])
+        : [];
+      const exists = currentSaved.includes(eventId);
+      const nextSaved = exists
+        ? currentSaved.filter((id) => id !== eventId)
+        : [...currentSaved, eventId];
+      await userRef.update({ savedEventIds: nextSaved, updatedAt: Date.now() });
+      return { savedEventIds: nextSaved, saved: !exists };
+    }
+
+    case 'verifyTicketCheckIn': {
+      const ctx = await requireRole(authHeader, ['organizer', 'admin']);
+      const bookingReference =
+        typeof data.bookingReference === 'string' ? data.bookingReference.trim().toUpperCase() : '';
+      if (!bookingReference) fail('invalid-argument', 'Booking reference is required.');
+
+      const bSnap = await adminDb
+        .collection('bookings')
+        .where('bookingReference', '==', bookingReference)
+        .limit(1)
+        .get();
+      if (bSnap.empty) fail('not-found', `No booking found for reference ${bookingReference}.`);
+
+      const bookingRef = bSnap.docs[0].ref;
+      const result = await runSerializableTransaction(async (tx) => {
+        const snap = await tx.get(bookingRef);
+        const booking = snap.data()!;
+        const eventSnap = await tx.get(adminDb.collection('events').doc(String(booking.eventId)));
+        if (!eventSnap.exists) fail('not-found', 'Associated event not found.');
+        const event = eventSnap.data()!;
+
+        if (ctx.role !== 'admin' && event.organizerId !== ctx.uid) {
+          fail('permission-denied', 'You can only check in tickets for your own events.');
+        }
+        if (booking.status !== 'confirmed') {
+          fail('failed-precondition', `Ticket cannot be checked in (status: ${booking.status}).`);
+        }
+        if (booking.checkedInAt) {
+          return { booking, alreadyCheckedIn: true };
+        }
+        const now = Date.now();
+        const updated = { ...booking, checkedInAt: now, checkedInBy: ctx.uid };
+        tx.update(bookingRef, { checkedInAt: now, checkedInBy: ctx.uid });
+        return { booking: updated, alreadyCheckedIn: false };
+      });
+
+      if (!result.alreadyCheckedIn) {
+        await writeAuditLog({
+          action: 'TICKET_CHECK_IN',
+          actorId: ctx.uid,
+          actorRole: ctx.role,
+          resourceType: 'booking',
+          resourceId: bookingRef.id,
+          metadata: { bookingReference },
+        });
+      }
+      return result;
+    }
+
+    case 'broadcastNotification': {
+      const adminCtx = await requireRole(authHeader, ['admin']);
+      const parsed = z
+        .object({
+          title: z.string().trim().min(2).max(120),
+          message: z.string().trim().min(2).max(500),
+          type: z.enum(['info', 'success', 'warning', 'error']).default('info'),
+          targetRole: z.enum(['all', 'user', 'organizer']).default('all'),
+        })
+        .safeParse(data);
+      if (!parsed.success) fail('invalid-argument', 'Invalid broadcast payload.');
+
+      const usersSnap = await adminDb.collection('users').get();
+      const targets = usersSnap.docs.filter((d) => {
+        const u = d.data();
+        if (u.status === 'suspended') return false;
+        if (parsed.data.targetRole === 'all') return true;
+        return u.role === parsed.data.targetRole;
+      });
+
+      await Promise.all(
+        targets.map((d) =>
+          createUserNotification({
+            userId: d.id,
+            title: parsed.data.title,
+            message: parsed.data.message,
+            type: parsed.data.type,
+          })
+        )
+      );
+
+      await writeAuditLog({
+        action: 'ADMIN_BROADCAST',
+        actorId: adminCtx.uid,
+        actorRole: 'admin',
+        resourceType: 'notifications',
+        resourceId: 'broadcast',
+        metadata: { targetRole: parsed.data.targetRole, sentCount: targets.length },
+      });
+      return { sentCount: targets.length };
+    }
+
+    case 'reconcileAllEvents': {
+      const ctx = await requireRole(authHeader, ['admin']);
+      const applyFix = Boolean(data.applyFix);
+      const eventsSnap = await adminDb.collection('events').get();
+      const reports = await Promise.all(
+        eventsSnap.docs.map((d) =>
+          reconcileEventInventoryTx({
+            eventId: d.id,
+            actorId: ctx.uid,
+            actorRole: ctx.role,
+            applyFix,
+          })
+        )
+      );
+      return { reports };
     }
 
     case 'getUserProfile': {

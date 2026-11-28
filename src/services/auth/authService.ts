@@ -22,6 +22,7 @@ export async function registerWithEmail(params: {
   displayName: string;
   email: string;
   password: string;
+  requestedRole?: 'user' | 'organizer';
 }): Promise<UserProfile> {
   const auth = requireFirebaseAuth();
   const cred = await createUserWithEmailAndPassword(auth, params.email, params.password);
@@ -31,11 +32,12 @@ export async function registerWithEmail(params: {
   await sendEmailVerification(cred.user).catch(() => undefined);
 
   const { profile } = await callCloudFunction<
-    { displayName: string; photoURL?: string | null },
+    { displayName: string; photoURL?: string | null; requestedRole?: 'user' | 'organizer' },
     { profile: UserProfile }
   >('registerUserProfile', {
     displayName: params.displayName,
     photoURL: cred.user.photoURL,
+    requestedRole: params.requestedRole ?? 'user',
   });
 
   // Refresh ID token so custom claims are reflected immediately
@@ -49,16 +51,21 @@ export async function loginWithEmail(email: string, password: string): Promise<v
   await cred.user.getIdToken(true);
 }
 
-export async function loginWithGoogle(): Promise<UserProfile> {
+export async function loginWithGoogle(
+  requestedRole: 'user' | 'organizer' = 'user'
+): Promise<UserProfile> {
   const auth = requireFirebaseAuth();
   const provider = new GoogleAuthProvider();
+  // Always display the Google account chooser so users can pick/switch accounts
+  provider.setCustomParameters({ prompt: 'select_account' });
   const cred = await signInWithPopup(auth, provider);
   const { profile } = await callCloudFunction<
-    { displayName: string; photoURL?: string | null },
+    { displayName: string; photoURL?: string | null; requestedRole?: 'user' | 'organizer' },
     { profile: UserProfile }
   >('registerUserProfile', {
     displayName: cred.user.displayName || 'SEATURA Member',
     photoURL: cred.user.photoURL,
+    requestedRole,
   });
   await cred.user.getIdToken(true);
   return profile;

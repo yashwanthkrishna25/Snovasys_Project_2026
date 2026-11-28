@@ -302,4 +302,25 @@ await db.collection('payments').doc('sample-payment-hyd-1').set({
   refundedAt: null,
 });
 
+await db.collection('notifications').doc('sample-notif-1').set({
+  notificationId: 'sample-notif-1',
+  userId: guestUser.uid,
+  title: 'Welcome to SEATURA Hyderabad',
+  message: 'Your booking SEA-HYD-DEMO01 for Hyderabad Indie Symphony Night is confirmed.',
+  type: 'success',
+  read: false,
+  createdAt: sampleNow,
+});
+
+await db.collection('auditLogs').doc('sample-audit-1').set({
+  logId: 'sample-audit-1',
+  action: 'SEED_DEMO_ENVIRONMENT',
+  actorId: adminUser.uid,
+  actorRole: 'admin',
+  resourceType: 'system',
+  resourceId: 'seatura-event-booking',
+  timestamp: sampleNow,
+  metadata: { eventsSeeded: demoEvents.length },
+});
+
 console.log('Seeded demo accounts, 6 multi-city events, and sample booking/payment in emulators.');

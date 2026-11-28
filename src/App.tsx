@@ -5,6 +5,7 @@ import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { SeaturaChatbot } from '@/components/chat/SeaturaChatbot';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthProvider } from '@/contexts/AuthContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
 
 const HomePage = lazy(() => import('@/pages/public/HomePage').then((m) => ({ default: m.HomePage })));
 const EventsPage = lazy(() =>
@@ -53,6 +54,9 @@ const MyBookingsPage = lazy(() =>
 );
 const MyPaymentsPage = lazy(() =>
   import('@/pages/user/UserPages').then((m) => ({ default: m.MyPaymentsPage }))
+);
+const SavedEventsPage = lazy(() =>
+  import('@/pages/user/UserPages').then((m) => ({ default: m.SavedEventsPage }))
 );
 const BookingDetailPage = lazy(() =>
   import('@/pages/user/UserPages').then((m) => ({ default: m.BookingDetailPage }))
@@ -119,8 +123,9 @@ const PageFallback = () => (
 
 export const App: React.FC = () => {
   return (
-    <AuthProvider>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Suspense fallback={<PageFallback />}>
           <Routes>
             {/* Public pages with Navbar + Footer */}
@@ -166,6 +171,14 @@ export const App: React.FC = () => {
               element={
                 <ProtectedRoute>
                   <MyPaymentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/saved"
+              element={
+                <ProtectedRoute>
+                  <SavedEventsPage />
                 </ProtectedRoute>
               }
             />
@@ -331,6 +344,7 @@ export const App: React.FC = () => {
         </Suspense>
       </BrowserRouter>
     </AuthProvider>
+    </ThemeProvider>
   );
 };
 

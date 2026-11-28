@@ -46,6 +46,7 @@ const USER_NAV: SidebarItem[] = [
   { to: '/my-holds', label: 'Active Holds', icon: 'clock' },
   { to: '/my-bookings', label: 'My Bookings', icon: 'ticket' },
   { to: '/my-payments', label: 'Payments', icon: 'booking' },
+  { to: '/saved', label: 'Saved Events', icon: 'heart' },
   { to: '/profile', label: 'Profile & Settings', icon: 'user' },
 ];
 
@@ -862,13 +863,20 @@ export const BookingDetailPage: React.FC = () => {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-3 border-t border-stone-200 px-7 py-5">
+        <div className="flex flex-wrap gap-3 border-t border-stone-200 px-7 py-5 dark:border-moss-800">
           <Link to="/my-bookings" className="btn-secondary">
             All Bookings
           </Link>
           <Link to="/my-payments" className="btn-secondary">
             Payment Receipts
           </Link>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-primary py-2.5 px-4 text-xs"
+          >
+            Print / Save E-Ticket
+          </button>
           {booking.status === 'confirmed' && (
             <button
               type="button"
@@ -1111,6 +1119,55 @@ export const ProfilePage: React.FC = () => {
           </button>
         </form>
       </div>
+    </DashboardShell>
+  );
+};
+
+export const SavedEventsPage: React.FC = () => {
+  const { profile } = useAuth();
+  const [events, setEvents] = useState<SeaturaEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const unsub = subscribePublishedEvents(
+      (list) => {
+        setEvents(list);
+        setLoading(false);
+      },
+      () => setLoading(false)
+    );
+    return unsub;
+  }, []);
+
+  const savedSet = new Set(profile?.savedEventIds || []);
+  const savedEvents = events.filter((e) => savedSet.has(e.eventId));
+
+  return (
+    <DashboardShell
+      title="Saved Events"
+      subtitle="Your bookmarked concerts, summits, and workshops."
+      items={USER_NAV}
+    >
+      {loading ? (
+        <SeaturaLoader />
+      ) : savedEvents.length === 0 ? (
+        <EmptyState
+          icon="heart"
+          title="No saved events yet"
+          description="Tap the heart icon on any event card to bookmark it here for quick booking."
+          action={
+            <Link to="/events" className="btn-coral">
+              Explore Events
+            </Link>
+          }
+        />
+      ) : (
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {savedEvents.map((ev) => (
+            <EventCard key={ev.eventId} event={ev} />
+          ))}
+        </div>
+      )}
     </DashboardShell>
   );
 };

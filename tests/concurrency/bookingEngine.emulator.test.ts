@@ -209,6 +209,30 @@ describe('SEATURA Concurrency, Idempotency, Expiration & Authorization Suite', (
     >('reconcileEventInventory', { eventId, applyFix: false });
     expect(report.reconciled).toBe(true);
     expect(report.storedAvailableSeats).toBe(2); // 5 - 1 held - 2 confirmed
+
+    // Organizer A can verify ticket check-in once (idempotent), Organizer B is blocked
+    const checkIn1 = await organizerA.call<
+      unknown,
+      { booking: { bookingReference: string }; alreadyCheckedIn: boolean }
+    >('verifyTicketCheckIn', { bookingReference: firstConfirm.booking.bookingReference });
+    expect(checkIn1.alreadyCheckedIn).toBe(false);
+
+    const checkInRepeat = await organizerA.call<unknown, { alreadyCheckedIn: boolean }>(
+      'verifyTicketCheckIn',
+      { bookingReference: firstConfirm.booking.bookingReference }
+    );
+    expect(checkInRepeat.alreadyCheckedIn).toBe(true);
+
+    await expect(
+      organizerB.call('verifyTicketCheckIn', {
+        bookingReference: firstConfirm.booking.bookingReference,
+      })
+    ).rejects.toThrow();
+
+    // Admin cannot be self-assigned via registerUserProfile
+    await expect(
+      userA.call('registerUserProfile', { displayName: 'Hacker', requestedRole: 'admin' })
+    ).rejects.toThrow();
   });
 
   it('Tests 13-17 & 19-21: Ownership, double-cancel protection, organizer isolation, and role security', async () => {

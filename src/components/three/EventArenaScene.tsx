@@ -49,6 +49,8 @@ const AuditoriumModel: React.FC<{
   confirmedSeats: number;
 }> = ({ mode, capacity, availableSeats, activeHeldSeats, confirmedSeats }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const haloRef = useRef<THREE.Mesh>(null);
+  const beamRef = useRef<THREE.PointLight>(null);
   const pointerTarget = useRef({ x: 0, y: 0 });
 
   const seats = useMemo<SeatData[]>(() => {
@@ -95,26 +97,37 @@ const AuditoriumModel: React.FC<{
   }, [capacity, availableSeats, activeHeldSeats, confirmedSeats]);
 
   useFrame((state, delta) => {
+    const t = state.clock.elapsedTime;
+    if (haloRef.current) {
+      haloRef.current.rotation.z = t * 0.25;
+      haloRef.current.position.y = 1.45 + Math.sin(t * 1.4) * 0.08;
+    }
+    if (beamRef.current) {
+      beamRef.current.position.x = Math.sin(t * 0.9) * 2.1;
+      beamRef.current.intensity = 2.6 + Math.sin(t * 2.2) * 0.6;
+    }
     if (!groupRef.current) return;
     if (mode === 'hero') {
       pointerTarget.current.x = THREE.MathUtils.lerp(
         pointerTarget.current.x,
-        state.pointer.x * 0.16,
-        delta * 2.5
+        state.pointer.x * 0.2,
+        delta * 2.8
       );
       pointerTarget.current.y = THREE.MathUtils.lerp(
         pointerTarget.current.y,
-        state.pointer.y * 0.08,
-        delta * 2.5
+        state.pointer.y * 0.1,
+        delta * 2.8
       );
       groupRef.current.rotation.y =
-        -0.25 + pointerTarget.current.x + Math.sin(state.clock.elapsedTime * 0.3) * 0.05;
+        -0.24 + pointerTarget.current.x + Math.sin(t * 0.35) * 0.07;
       groupRef.current.rotation.x = 0.08 - pointerTarget.current.y;
     }
   });
 
   return (
     <group ref={groupRef} position={[0, -0.8, 0]}>
+      <pointLight ref={beamRef} position={[0, 2.8, -1.8]} intensity={2.8} color="#FF5C7A" distance={14} />
+
       {/* Architectural Stone Base Plinth */}
       <mesh position={[0, -0.15, 1.2]} receiveShadow>
         <cylinderGeometry args={[7.8, 8.2, 0.3, 48]} />
@@ -132,8 +145,19 @@ const AuditoriumModel: React.FC<{
         <meshStandardMaterial
           color="#FF5C7A"
           emissive="#FF5C7A"
-          emissiveIntensity={1.3}
+          emissiveIntensity={1.4}
           roughness={0.2}
+        />
+      </mesh>
+
+      {/* Floating Coral Stage Halo */}
+      <mesh ref={haloRef} position={[0, 1.45, -2.5]} rotation={[Math.PI / 2.4, 0, 0]}>
+        <torusGeometry args={[1.55, 0.04, 12, 48]} />
+        <meshStandardMaterial
+          color="#FF9AB0"
+          emissive="#FF5C7A"
+          emissiveIntensity={0.8}
+          roughness={0.25}
         />
       </mesh>
 

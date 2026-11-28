@@ -1,11 +1,22 @@
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { SeaturaLogo } from '@/components/branding/SeaturaLogo';
 import { EventCard } from '@/components/events/EventCard';
 import { CountdownTimer } from '@/components/ui/UIPrimitives';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
 import { NotFoundPage, AccessDeniedPage } from '@/pages/public/StaticPages';
 import type { SeaturaEvent } from '@/types/domain';
+
+const ThemeToggleHarness = () => {
+  const { theme, toggleTheme } = useTheme();
+  return (
+    <button type="button" onClick={toggleTheme}>
+      Theme: {theme}
+    </button>
+  );
+};
 
 describe('SEATURA UI Components & Route Pages', () => {
   it('renders SeaturaLogo variants with unique SVG gradient IDs', () => {
@@ -18,6 +29,21 @@ describe('SEATURA UI Components & Route Pages', () => {
     const grads = container.querySelectorAll('linearGradient');
     expect(grads.length).toBe(2);
     expect(grads[0].id).not.toBe(grads[1].id);
+  });
+
+  it('toggles light and dark theme class on documentElement', () => {
+    render(
+      <ThemeProvider>
+        <ThemeToggleHarness />
+      </ThemeProvider>
+    );
+    const btn = screen.getByRole('button', { name: /Theme:/i });
+    expect(btn).toHaveTextContent('Theme: light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+
+    fireEvent.click(btn);
+    expect(btn).toHaveTextContent('Theme: dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
   it('calls onExpired at most once when countdown reaches zero', async () => {
@@ -60,7 +86,9 @@ describe('SEATURA UI Components & Route Pages', () => {
 
     render(
       <MemoryRouter>
-        <EventCard event={sampleEvent} />
+        <AuthProvider>
+          <EventCard event={sampleEvent} />
+        </AuthProvider>
       </MemoryRouter>
     );
 
@@ -80,4 +108,3 @@ describe('SEATURA UI Components & Route Pages', () => {
     expect(screen.getByText('Access Denied')).toBeInTheDocument();
   });
 });
-

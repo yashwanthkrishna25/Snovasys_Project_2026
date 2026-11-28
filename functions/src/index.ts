@@ -3,6 +3,7 @@ export {
   getUserProfile,
   registerUserProfile,
   suspendUser,
+  toggleSavedEvent,
   updateUserProfile,
 } from './auth/authHandlers';
 
@@ -33,6 +34,7 @@ export {
 } from './scheduled/expiryWorker';
 
 export {
+  broadcastNotification,
   chatAssistant,
   createNotification,
   getAdminBookings,
@@ -44,6 +46,8 @@ export {
   getOrganizerDashboard,
   getSystemSettings,
   markNotificationRead,
+  reconcileAllEvents,
   updateSystemSetting,
+  verifyTicketCheckIn,
 } from './admin/adminHandlers';
 

@@ -2,10 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff } from 'lucide-react';
+import { Briefcase, Eye, EyeOff, Ticket } from 'lucide-react';
 import { SeaturaLogo } from '@/components/branding/SeaturaLogo';
 import { ErrorBanner } from '@/components/ui/UIPrimitives';
 import { useAuth } from '@/contexts/AuthContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -62,11 +63,13 @@ const GoogleButton: React.FC<{ label: string; onClick: () => void; disabled?: bo
 
 export const LoginPage: React.FC = () => {
   const { user, role } = useAuth();
+  const { theme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleSignedIn, setGoogleSignedIn] = useState(false);
 
   const {
     register,
@@ -81,6 +84,10 @@ export const LoginPage: React.FC = () => {
       navigate(from, { replace: true });
       return;
     }
+    if (googleSignedIn) {
+      navigate('/', { replace: true });
+      return;
+    }
     const target =
       role === 'admin'
         ? '/admin/dashboard'
@@ -88,10 +95,11 @@ export const LoginPage: React.FC = () => {
           ? '/organizer/dashboard'
           : '/dashboard';
     navigate(target, { replace: true });
-  }, [user, role, navigate, location.state]);
+  }, [user, role, navigate, location.state, googleSignedIn]);
 
   const onSubmit = async (data: LoginForm) => {
     setServerError(null);
+    setGoogleSignedIn(false);
     try {
       await loginWithEmail(data.email, data.password);
     } catch (err: unknown) {
@@ -103,7 +111,9 @@ export const LoginPage: React.FC = () => {
     setServerError(null);
     setGoogleBusy(true);
     try {
-      await loginWithGoogle();
+      await loginWithGoogle('user');
+      setGoogleSignedIn(true);
+      navigate('/', { replace: true });
     } catch (err: unknown) {
       setServerError(
         err instanceof Error
@@ -119,18 +129,23 @@ export const LoginPage: React.FC = () => {
     <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-4 py-12">
       <div className="card-editorial p-7 sm:p-9">
         <div className="mb-6 flex justify-center">
-          <SeaturaLogo variant="full" theme="light" />
+          <SeaturaLogo variant="full" theme={theme} />
         </div>
-        <h1 className="text-center font-serif text-2xl font-semibold text-moss">Welcome Back</h1>
-        <p className="mt-1 text-center text-xs text-stone-600">
-          Sign in to manage your holds, QR payments, bookings, or events.
+        <h1 className="text-center font-serif text-2xl font-semibold text-moss dark:text-stone-100">
+          Welcome Back
+        </h1>
+        <p className="mt-1 text-center text-xs text-stone-600 dark:text-stone-400">
+          Sign in with email or pick a Google account to continue.
         </p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
           {serverError && <ErrorBanner message={serverError} />}
 
           <div>
-            <label htmlFor="login-email" className="block text-xs font-medium text-moss">
+            <label
+              htmlFor="login-email"
+              className="block text-xs font-medium text-moss dark:text-stone-200"
+            >
               Email Address
             </label>
             <input
@@ -141,12 +156,17 @@ export const LoginPage: React.FC = () => {
               className="input-editorial mt-1.5"
               placeholder="you@example.com"
             />
-            {errors.email && <p className="mt-1 text-xs text-status-error">{errors.email.message}</p>}
+            {errors.email && (
+              <p className="mt-1 text-xs text-status-error">{errors.email.message}</p>
+            )}
           </div>
 
           <div>
             <div className="flex items-center justify-between">
-              <label htmlFor="login-password" className="block text-xs font-medium text-moss">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-medium text-moss dark:text-stone-200"
+              >
                 Password
               </label>
               <Link to="/forgot-password" className="text-xs font-medium text-coral hover:underline">
@@ -166,7 +186,7 @@ export const LoginPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss dark:hover:text-white"
               >
                 {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
@@ -182,18 +202,18 @@ export const LoginPage: React.FC = () => {
         </form>
 
         <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-stone-500">
-          <span className="h-px flex-1 bg-stone-200" />
+          <span className="h-px flex-1 bg-stone-200 dark:bg-moss-700" />
           <span>or</span>
-          <span className="h-px flex-1 bg-stone-200" />
+          <span className="h-px flex-1 bg-stone-200 dark:bg-moss-700" />
         </div>
 
         <GoogleButton
-          label={googleBusy ? 'Connecting Google…' : 'Continue with Google'}
+          label={googleBusy ? 'Opening Google Accounts…' : 'Continue with Google'}
           onClick={handleGoogle}
           disabled={googleBusy}
         />
 
-        <p className="mt-6 text-center text-xs text-stone-600">
+        <p className="mt-6 text-center text-xs text-stone-600 dark:text-stone-400">
           New to SEATURA?{' '}
           <Link to="/register" className="font-semibold text-coral hover:underline">
             Create an account
@@ -206,6 +226,9 @@ export const LoginPage: React.FC = () => {
 
 export const RegisterPage: React.FC = () => {
   const navigate = useNavigate();
+  const { theme } = useTheme();
+  const { refreshProfile } = useAuth();
+  const [selectedRole, setSelectedRole] = useState<'user' | 'organizer'>('user');
   const [serverError, setServerError] = useState<string | null>(null);
   const [showPass, setShowPass] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -220,12 +243,16 @@ export const RegisterPage: React.FC = () => {
   const onSubmit = async (data: RegisterForm) => {
     setServerError(null);
     try {
-      await registerWithEmail({
+      const profile = await registerWithEmail({
         displayName: data.displayName,
         email: data.email,
         password: data.password,
+        requestedRole: selectedRole,
       });
-      navigate('/dashboard', { replace: true });
+      await refreshProfile();
+      navigate(profile.role === 'organizer' ? '/organizer/dashboard' : '/dashboard', {
+        replace: true,
+      });
     } catch (err: unknown) {
       setServerError(err instanceof Error ? err.message : 'Registration failed.');
     }
@@ -235,8 +262,11 @@ export const RegisterPage: React.FC = () => {
     setServerError(null);
     setGoogleBusy(true);
     try {
-      await loginWithGoogle();
-      navigate('/dashboard', { replace: true });
+      const profile = await loginWithGoogle(selectedRole);
+      await refreshProfile();
+      navigate(profile.role === 'organizer' ? '/organizer/dashboard' : '/dashboard', {
+        replace: true,
+      });
     } catch (err: unknown) {
       setServerError(
         err instanceof Error
@@ -252,20 +282,54 @@ export const RegisterPage: React.FC = () => {
     <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-4 py-12">
       <div className="card-editorial p-7 sm:p-9">
         <div className="mb-6 flex justify-center">
-          <SeaturaLogo variant="full" theme="light" />
+          <SeaturaLogo variant="full" theme={theme} />
         </div>
-        <h1 className="text-center font-serif text-2xl font-semibold text-moss">
+        <h1 className="text-center font-serif text-2xl font-semibold text-moss dark:text-stone-100">
           Create Your Account
         </h1>
-        <p className="mt-1 text-center text-xs text-stone-600">
-          Reserve seats in seconds with zero oversell guarantees.
+        <p className="mt-1 text-center text-xs text-stone-600 dark:text-stone-400">
+          Choose your account type to get started immediately.
         </p>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
+        {/* 2-Role Selector: Attendee (user) or Event Organizer (organizer) */}
+        <div className="mt-5 grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Account role">
+          <button
+            type="button"
+            onClick={() => setSelectedRole('user')}
+            className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all ${
+              selectedRole === 'user'
+                ? 'border-coral bg-coral-50 text-moss dark:bg-coral/15 dark:text-white'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:border-moss dark:border-moss-700 dark:bg-moss-900 dark:text-stone-300'
+            }`}
+          >
+            <Ticket size={16} className="text-coral" />
+            <span className="text-xs font-semibold">Attendee (User)</span>
+            <span className="text-[10px] opacity-80">Discover &amp; reserve seats</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSelectedRole('organizer')}
+            className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all ${
+              selectedRole === 'organizer'
+                ? 'border-coral bg-coral-50 text-moss dark:bg-coral/15 dark:text-white'
+                : 'border-stone-200 bg-stone-50 text-stone-600 hover:border-moss dark:border-moss-700 dark:bg-moss-900 dark:text-stone-300'
+            }`}
+          >
+            <Briefcase size={16} className="text-coral" />
+            <span className="text-xs font-semibold">Organizer</span>
+            <span className="text-[10px] opacity-80">Create &amp; manage events</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit(onSubmit)} className="mt-5 space-y-4">
           {serverError && <ErrorBanner message={serverError} />}
 
           <div>
-            <label htmlFor="reg-name" className="block text-xs font-medium text-moss">
+            <label
+              htmlFor="reg-name"
+              className="block text-xs font-medium text-moss dark:text-stone-200"
+            >
               Full Name
             </label>
             <input
@@ -281,7 +345,10 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <div>
-            <label htmlFor="reg-email" className="block text-xs font-medium text-moss">
+            <label
+              htmlFor="reg-email"
+              className="block text-xs font-medium text-moss dark:text-stone-200"
+            >
               Email Address
             </label>
             <input
@@ -291,11 +358,16 @@ export const RegisterPage: React.FC = () => {
               className="input-editorial mt-1.5"
               placeholder="you@example.com"
             />
-            {errors.email && <p className="mt-1 text-xs text-status-error">{errors.email.message}</p>}
+            {errors.email && (
+              <p className="mt-1 text-xs text-status-error">{errors.email.message}</p>
+            )}
           </div>
 
           <div>
-            <label htmlFor="reg-pass" className="block text-xs font-medium text-moss">
+            <label
+              htmlFor="reg-pass"
+              className="block text-xs font-medium text-moss dark:text-stone-200"
+            >
               Password
             </label>
             <div className="relative mt-1.5">
@@ -310,7 +382,7 @@ export const RegisterPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowPass((p) => !p)}
                 aria-label={showPass ? 'Hide password' : 'Show password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss dark:hover:text-white"
               >
                 {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
@@ -321,7 +393,10 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <div>
-            <label htmlFor="reg-confirm" className="block text-xs font-medium text-moss">
+            <label
+              htmlFor="reg-confirm"
+              className="block text-xs font-medium text-moss dark:text-stone-200"
+            >
               Confirm Password
             </label>
             <div className="relative mt-1.5">
@@ -336,7 +411,7 @@ export const RegisterPage: React.FC = () => {
                 type="button"
                 onClick={() => setShowConfirm((p) => !p)}
                 aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-moss dark:hover:text-white"
               >
                 {showConfirm ? <EyeOff size={17} /> : <Eye size={17} />}
               </button>
@@ -347,23 +422,29 @@ export const RegisterPage: React.FC = () => {
           </div>
 
           <button type="submit" disabled={isSubmitting} className="btn-coral w-full py-3">
-            {isSubmitting ? 'Creating account…' : 'Create Account'}
+            {isSubmitting
+              ? 'Creating account…'
+              : `Create ${selectedRole === 'organizer' ? 'Organizer' : 'Attendee'} Account`}
           </button>
         </form>
 
         <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-stone-500">
-          <span className="h-px flex-1 bg-stone-200" />
+          <span className="h-px flex-1 bg-stone-200 dark:bg-moss-700" />
           <span>or</span>
-          <span className="h-px flex-1 bg-stone-200" />
+          <span className="h-px flex-1 bg-stone-200 dark:bg-moss-700" />
         </div>
 
         <GoogleButton
-          label={googleBusy ? 'Connecting Google…' : 'Sign up with Google'}
+          label={
+            googleBusy
+              ? 'Opening Google Accounts…'
+              : `Sign up with Google as ${selectedRole === 'organizer' ? 'Organizer' : 'User'}`
+          }
           onClick={handleGoogleSignup}
           disabled={googleBusy}
         />
 
-        <p className="mt-6 text-center text-xs text-stone-600">
+        <p className="mt-6 text-center text-xs text-stone-600 dark:text-stone-400">
           Already have an account?{' '}
           <Link to="/login" className="font-semibold text-coral hover:underline">
             Sign in
@@ -397,8 +478,10 @@ export const ForgotPasswordPage: React.FC = () => {
   return (
     <div className="mx-auto flex min-h-[75vh] max-w-md flex-col justify-center px-4 py-12">
       <div className="card-editorial p-7 sm:p-9">
-        <h1 className="font-serif text-2xl font-semibold text-moss">Reset Your Password</h1>
-        <p className="mt-1 text-xs text-stone-600">
+        <h1 className="font-serif text-2xl font-semibold text-moss dark:text-stone-100">
+          Reset Your Password
+        </h1>
+        <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
           Enter your registered email address to receive a password recovery link.
         </p>
 
@@ -414,7 +497,10 @@ export const ForgotPasswordPage: React.FC = () => {
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
             {serverError && <ErrorBanner message={serverError} />}
             <div>
-              <label htmlFor="fp-email" className="block text-xs font-medium text-moss">
+              <label
+                htmlFor="fp-email"
+                className="block text-xs font-medium text-moss dark:text-stone-200"
+              >
                 Email Address
               </label>
               <input

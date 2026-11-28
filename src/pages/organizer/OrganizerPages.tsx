@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Upload } from 'lucide-react';
+import { CheckCircle2, Copy, Download, QrCode, Upload } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
@@ -10,7 +10,7 @@ import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitiv
 import { useAuth } from '@/contexts/AuthContext';
 import { eventFormSchema } from '@/schemas/validation';
 import { updateUserProfileApi } from '@/services/auth/authService';
-import { getOrganizerDashboardApi } from '@/services/booking/bookingService';
+import { getOrganizerDashboardApi, verifyTicketCheckInApi } from '@/services/booking/bookingService';
 import {
   archiveEventApi,
   createEventApi,
@@ -23,6 +23,7 @@ import {
   type EventCategory,
   type OrganizerDashboardData,
 } from '@/types/domain';
+import { exportRowsToCsv } from '@/utils/exportCsv';
 import { compressImageFileToDataUrl } from '@/utils/imageUpload';
 
 const ORGANIZER_NAV: SidebarItem[] = [
@@ -218,13 +219,45 @@ export const OrganizerEventsPage: React.FC = () => {
                     <StatusBadge status={ev.status} />
                   </td>
                   <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-2.5">
+                      <Link
+                        to={`/events/${ev.eventId}`}
+                        className="font-medium text-stone-600 hover:text-moss dark:text-stone-300"
+                      >
+                        View
+                      </Link>
                       <Link
                         to={`/organizer/events/${ev.eventId}/edit`}
-                        className="font-medium text-moss hover:text-coral"
+                        className="font-medium text-moss hover:text-coral dark:text-stone-100"
                       >
                         Edit
                       </Link>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await createEventApi({
+                            title: `${ev.title} (Copy)`,
+                            description: ev.description,
+                            category: ev.category,
+                            coverImage: ev.coverImage,
+                            venue: ev.venue,
+                            city: ev.city,
+                            country: ev.country,
+                            eventDate: ev.eventDate,
+                            startTime: ev.startTime,
+                            endTime: ev.endTime,
+                            pricePerSeat: ev.pricePerSeat,
+                            currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
+                            highlights: ev.highlights,
+                            capacity: ev.capacity,
+                            status: 'draft',
+                          });
+                          load();
+                        }}
+                        className="inline-flex items-center gap-1 font-medium text-stone-600 hover:text-coral dark:text-stone-300"
+                      >
+                        <Copy size={11} /> Clone
+                      </button>
                       {ev.status !== 'archived' && (
                         <button
                           type="button"
@@ -621,6 +654,10 @@ export const OrganizerBookingsPage: React.FC = () => {
   const [data, setData] = useState<OrganizerDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [ticketRef, setTicketRef] = useState('');
+  const [checkInMsg, setCheckInMsg] = useState<string | null>(null);
+  const [checkInErr, setCheckInErr] = useState<string | null>(null);
+  const [checkingIn, setCheckingIn] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -638,46 +675,142 @@ export const OrganizerBookingsPage: React.FC = () => {
     load();
   }, [load]);
 
+  const handleVerifyCheckIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ticketRef.trim()) return;
+    setCheckInMsg(null);
+    setCheckInErr(null);
+    setCheckingIn(true);
+    try {
+      const res = await verifyTicketCheckInApi(ticketRef.trim());
+      setCheckInMsg(
+        res.alreadyCheckedIn
+          ? `Already checked in: ${res.booking.bookingReference} (${res.booking.seatCount} seats for ${res.booking.eventTitle}).`
+          : `Checked in ${res.booking.bookingReference} — ${res.booking.seatCount} seat(s) admitted for ${res.booking.eventTitle}!`
+      );
+      setTicketRef('');
+      await load();
+    } catch (err: unknown) {
+      setCheckInErr(err instanceof Error ? err.message : 'Check-in failed.');
+    } finally {
+      setCheckingIn(false);
+    }
+  };
+
   return (
     <DashboardShell
-      title="Event Bookings & Active Holds"
-      subtitle="Live reservation ledger for events you organize."
+      title="Bookings & Gate Ticket Check-In"
+      subtitle="Verify attendee booking references at venue entry and export booking ledgers."
       items={ORGANIZER_NAV}
     >
+      {/* Live Ticket Check-In Scanner */}
+      <form onSubmit={handleVerifyCheckIn} className="card-editorial mb-6 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <QrCode size={20} className="text-coral" />
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-moss dark:text-stone-100">
+                Venue Gate Ticket Check-In
+              </h2>
+              <p className="text-xs text-stone-600 dark:text-stone-400">
+                Enter an attendee booking reference (e.g., SEA-HYD-DEMO01) to admit entry.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={ticketRef}
+              onChange={(e) => setTicketRef(e.target.value)}
+              placeholder="SEA-XXXX-XXXXXX"
+              className="input-editorial w-56 font-mono text-xs uppercase"
+            />
+            <button type="submit" disabled={checkingIn} className="btn-coral py-2.5 px-5 text-xs">
+              {checkingIn ? 'Verifying…' : 'Verify & Admit'}
+            </button>
+          </div>
+        </div>
+        {checkInMsg && (
+          <div className="mt-3 flex items-center gap-2 rounded-xl bg-status-success/10 p-3 text-xs text-status-success">
+            <CheckCircle2 size={15} /> {checkInMsg}
+          </div>
+        )}
+        {checkInErr && (
+          <div className="mt-3">
+            <ErrorBanner message={checkInErr} />
+          </div>
+        )}
+      </form>
+
       {loading ? (
         <SeaturaLoader />
       ) : error || !data ? (
         <ErrorBanner message={error || 'Unable to fetch bookings.'} onRetry={load} />
       ) : (
-        <div className="card-editorial overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
-              <tr>
-                <th className="px-4 py-3">Reference</th>
-                <th className="px-4 py-3">Event</th>
-                <th className="px-4 py-3">Seats</th>
-                <th className="px-4 py-3">Amount</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Confirmed At</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-200 tabular-nums">
-              {data.recentBookings.map((b) => (
-                <tr key={b.bookingId}>
-                  <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
-                  <td className="px-4 py-3">{b.eventTitle}</td>
-                  <td className="px-4 py-3">{b.seatCount}</td>
-                  <td className="px-4 py-3 font-semibold">
-                    {formatSeatPrice(b.totalAmount, b.currency)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={b.status} />
-                  </td>
-                  <td className="px-4 py-3">{new Date(b.confirmedAt).toLocaleString()}</td>
+        <div className="space-y-4">
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                exportRowsToCsv(
+                  'seatura-organizer-bookings.csv',
+                  data.recentBookings.map((b) => ({
+                    bookingReference: b.bookingReference,
+                    eventTitle: b.eventTitle,
+                    seatCount: b.seatCount,
+                    totalAmount: b.totalAmount ?? 0,
+                    currency: b.currency ?? 'INR',
+                    status: b.status,
+                    checkedIn: b.checkedInAt ? 'Yes' : 'No',
+                    confirmedAt: new Date(b.confirmedAt).toISOString(),
+                  }))
+                )
+              }
+              className="btn-secondary py-2 px-4 text-xs"
+            >
+              <Download size={14} /> Export Bookings CSV
+            </button>
+          </div>
+
+          <div className="card-editorial overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-stone-200 bg-stone-50 text-stone-600 dark:border-moss-800 dark:bg-moss-900 dark:text-stone-300">
+                <tr>
+                  <th className="px-4 py-3">Reference</th>
+                  <th className="px-4 py-3">Event</th>
+                  <th className="px-4 py-3">Seats</th>
+                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Check-In</th>
+                  <th className="px-4 py-3">Confirmed At</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-stone-200 dark:divide-moss-800 tabular-nums">
+                {data.recentBookings.map((b) => (
+                  <tr key={b.bookingId}>
+                    <td className="px-4 py-3 font-mono font-semibold">{b.bookingReference}</td>
+                    <td className="px-4 py-3">{b.eventTitle}</td>
+                    <td className="px-4 py-3">{b.seatCount}</td>
+                    <td className="px-4 py-3 font-semibold">
+                      {formatSeatPrice(b.totalAmount, b.currency)}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={b.status} />
+                    </td>
+                    <td className="px-4 py-3">
+                      {b.checkedInAt ? (
+                        <StatusBadge status="confirmed" />
+                      ) : (
+                        <span className="text-stone-500">Pending</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">{new Date(b.confirmedAt).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </DashboardShell>
@@ -745,7 +878,32 @@ export const OrganizerPaymentsPage: React.FC = () => {
               description="Payments appear automatically whenever attendees confirm holds on your events."
             />
           ) : (
-            <div className="card-editorial overflow-x-auto">
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportRowsToCsv(
+                      'seatura-organizer-payments.csv',
+                      data.payments.map((p) => ({
+                        transactionRef: p.transactionRef,
+                        bookingReference: p.bookingReference,
+                        eventTitle: p.eventTitle,
+                        userEmail: p.userEmail,
+                        method: p.method,
+                        amount: p.amount,
+                        currency: p.currency,
+                        status: p.status,
+                        createdAt: new Date(p.createdAt).toISOString(),
+                      }))
+                    )
+                  }
+                  className="btn-secondary py-2 px-4 text-xs"
+                >
+                  <Download size={14} /> Export Payments CSV
+                </button>
+              </div>
+              <div className="card-editorial overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-stone-200 bg-stone-50 text-stone-600">
                   <tr>
@@ -776,6 +934,7 @@ export const OrganizerPaymentsPage: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
         </div>

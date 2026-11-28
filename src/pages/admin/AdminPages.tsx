@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Download, Megaphone, RefreshCw } from 'lucide-react';
 import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { formatSeatPrice } from '@/components/events/EventCard';
 import { EmptyState, ErrorBanner, StatusBadge } from '@/components/ui/UIPrimitives';
 import {
   assignOrganizerRoleApi,
+  broadcastNotificationApi,
   cancelBookingApi,
   getAdminBookingsApi,
   getAdminDashboardApi,
@@ -14,6 +16,7 @@ import {
   getAdminUsersApi,
   getAuditLogsApi,
   getSystemSettingsApi,
+  reconcileAllEventsApi,
   reconcileEventInventoryApi,
   suspendUserApi,
   updateSystemSettingApi,
@@ -28,6 +31,7 @@ import type {
   SeaturaEvent,
   UserProfile,
 } from '@/types/domain';
+import { exportRowsToCsv } from '@/utils/exportCsv';
 
 const ADMIN_NAV: SidebarItem[] = [
   { to: '/admin/dashboard', label: 'Overview', icon: 'dashboard', end: true },
@@ -44,6 +48,11 @@ export const AdminDashboardPage: React.FC = () => {
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [bTitle, setBTitle] = useState('');
+  const [bMsg, setBMsg] = useState('');
+  const [bTarget, setBTarget] = useState<'all' | 'user' | 'organizer'>('all');
+  const [bResult, setBResult] = useState<string | null>(null);
+  const [bBusy, setBBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -60,6 +69,28 @@ export const AdminDashboardPage: React.FC = () => {
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bTitle.trim() || !bMsg.trim()) return;
+    setBBusy(true);
+    setBResult(null);
+    try {
+      const res = await broadcastNotificationApi({
+        title: bTitle.trim(),
+        message: bMsg.trim(),
+        type: 'info',
+        targetRole: bTarget,
+      });
+      setBResult(`Broadcast sent to ${res.sentCount} user(s).`);
+      setBTitle('');
+      setBMsg('');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Broadcast failed.');
+    } finally {
+      setBBusy(false);
+    }
+  };
 
   return (
     <DashboardShell
@@ -155,6 +186,50 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Broadcast Platform Notification */}
+          <form onSubmit={handleBroadcast} className="card-editorial p-6">
+            <div className="flex items-center gap-2 text-coral">
+              <Megaphone size={18} />
+              <h2 className="font-serif text-xl font-semibold text-moss dark:text-stone-100">
+                Broadcast Platform Notification
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-stone-600 dark:text-stone-400">
+              Deliver real-time alerts to all active attendees, organizers, or the entire platform.
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-4">
+              <input
+                type="text"
+                value={bTitle}
+                onChange={(e) => setBTitle(e.target.value)}
+                placeholder="Alert title…"
+                className="input-editorial sm:col-span-1"
+              />
+              <input
+                type="text"
+                value={bMsg}
+                onChange={(e) => setBMsg(e.target.value)}
+                placeholder="Message to send…"
+                className="input-editorial sm:col-span-2"
+              />
+              <div className="flex gap-2">
+                <select
+                  value={bTarget}
+                  onChange={(e) => setBTarget(e.target.value as 'all' | 'user' | 'organizer')}
+                  className="input-editorial"
+                >
+                  <option value="all">All</option>
+                  <option value="user">Users</option>
+                  <option value="organizer">Organizers</option>
+                </select>
+                <button type="submit" disabled={bBusy} className="btn-coral shrink-0 px-4 py-2 text-xs">
+                  {bBusy ? 'Sending…' : 'Send'}
+                </button>
+              </div>
+            </div>
+            {bResult && <p className="mt-3 text-xs text-status-success">{bResult}</p>}
+          </form>
         </div>
       )}
     </DashboardShell>
@@ -536,14 +611,36 @@ export const AdminPaymentsPage: React.FC = () => {
         </div>
       </div>
 
-      <div className="mb-5 max-w-sm">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search txn ref, booking, event, email…"
-          className="input-editorial"
+          className="input-editorial max-w-sm"
         />
+        <button
+          type="button"
+          onClick={() =>
+            exportRowsToCsv(
+              'seatura-admin-payments.csv',
+              filtered.map((p) => ({
+                transactionRef: p.transactionRef,
+                bookingReference: p.bookingReference,
+                eventTitle: p.eventTitle,
+                userEmail: p.userEmail,
+                method: p.method,
+                amount: p.amount,
+                currency: p.currency,
+                status: p.status,
+                createdAt: new Date(p.createdAt).toISOString(),
+              }))
+            )
+          }
+          className="btn-secondary py-2 px-4 text-xs"
+        >
+          <Download size={14} /> Export CSV
+        </button>
       </div>
 
       {error && <ErrorBanner message={error} onRetry={load} />}
@@ -602,14 +699,12 @@ export const AdminInventoryPage: React.FC = () => {
   const [rows, setRows] = useState<InventoryReconciliationRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [repairingAll, setRepairingAll] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const events = await getAdminEventsApi();
-      const reports = await Promise.all(
-        events.map((ev) => reconcileEventInventoryApi(ev.eventId, false))
-      );
+      const reports = await reconcileAllEventsApi(false);
       setRows(reports);
       setError(null);
     } catch (err: unknown) {
@@ -630,6 +725,29 @@ export const AdminInventoryPage: React.FC = () => {
       darkSidebar
       items={ADMIN_NAV}
     >
+      <div className="mb-5 flex flex-wrap justify-end gap-3">
+        <button type="button" onClick={load} className="btn-secondary py-2 px-4 text-xs">
+          <RefreshCw size={14} /> Re-Audit All Events
+        </button>
+        <button
+          type="button"
+          disabled={repairingAll}
+          onClick={async () => {
+            setRepairingAll(true);
+            try {
+              setRows(await reconcileAllEventsApi(true));
+              setError(null);
+            } catch (err: unknown) {
+              setError(err instanceof Error ? err.message : 'Bulk reconciliation failed.');
+            } finally {
+              setRepairingAll(false);
+            }
+          }}
+          className="btn-coral py-2 px-4 text-xs"
+        >
+          {repairingAll ? 'Reconciling…' : 'Repair All Mismatches'}
+        </button>
+      </div>
       {error && <ErrorBanner message={error} onRetry={load} />}
       {loading ? (
         <SeaturaLoader label="Auditing event inventory ledgers…" />

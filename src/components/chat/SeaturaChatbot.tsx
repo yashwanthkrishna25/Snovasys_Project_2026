@@ -1,20 +1,28 @@
 import React, { useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { Bot, MessageSquare, Send, Sparkles, X } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ArrowUpRight, Bot, Copy, MessageSquare, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { chatAssistantApi } from '@/services/booking/bookingService';
+
+interface SuggestedAction {
+  label: string;
+  to: string;
+}
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  actions?: SuggestedAction[];
 }
 
 export const SeaturaChatbot: React.FC = () => {
   const { user, role } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   const effectiveRole = user ? role : 'guest';
 
@@ -22,31 +30,35 @@ export const SeaturaChatbot: React.FC = () => {
     if (effectiveRole === 'admin') {
       return [
         'How does inventory reconciliation work?',
-        'How do I promote an organizer?',
-        'Explain G1–G5 guarantees',
+        'How do I broadcast an announcement?',
+        'Summarize platform G1–G5 guarantees',
       ];
     }
     if (effectiveRole === 'organizer') {
       return [
-        'How do I upload an event photo?',
-        'Why is capacity locked above committed seats?',
-        'Where do I track ticket payments?',
+        'How do I verify an attendee QR / booking code?',
+        'How do I upload an event cover photo?',
+        'Where can I export my payments CSV?',
       ];
     }
     return [
-      'Show events in Hyderabad',
+      'Show live events in Hyderabad',
       'How does the 120s hold & QR checkout work?',
       'What happens if my network drops during confirm?',
     ];
   }, [effectiveRole]);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: 'assistant',
-      content:
-        'Hi! I am SEATURA Concierge (powered by Groq AI). Ask me to find events by city like Hyderabad, explain 120s holds & QR/Card checkout, or guide you through Organizer & Admin workflows.',
-    },
-  ]);
+  const initialGreeting: ChatMessage = {
+    role: 'assistant',
+    content:
+      'Hi! I am SEATURA AI Concierge (powered by Groq). Ask me to find events by city like Hyderabad, explain 120s holds & QR/Card checkout, or guide you through Attendee, Organizer, and Admin tools.',
+    actions: [
+      { label: 'Explore Hyderabad', to: '/events?location=Hyderabad' },
+      { label: 'Browse All Events', to: '/events' },
+    ],
+  };
+
+  const [messages, setMessages] = useState<ChatMessage[]>([initialGreeting]);
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -60,10 +72,17 @@ export const SeaturaChatbot: React.FC = () => {
     try {
       const res = await chatAssistantApi({
         message: trimmed,
-        history: nextMessages.slice(-8),
+        history: nextMessages.slice(-8).map((m) => ({ role: m.role, content: m.content })),
         currentPath: location.pathname,
       });
-      setMessages((prev) => [...prev, { role: 'assistant', content: res.reply }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: res.reply,
+          actions: res.suggestedActions,
+        },
+      ]);
     } catch (err: unknown) {
       const fallback =
         err instanceof Error ? err.message : 'Unable to reach assistant right now.';
@@ -85,9 +104,9 @@ export const SeaturaChatbot: React.FC = () => {
         <div
           role="dialog"
           aria-label="SEATURA AI Concierge"
-          className="flex h-[500px] w-[350px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-card-hover"
+          className="flex h-[520px] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-card-hover dark:border-moss-700 dark:bg-moss-950"
         >
-          <div className="flex items-center justify-between bg-moss-950 px-4 py-3.5 text-white">
+          <div className="flex items-center justify-between bg-moss-950 px-4 py-3.5 text-white border-b border-moss-800">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-coral text-white">
                 <Bot size={18} />
@@ -99,54 +118,97 @@ export const SeaturaChatbot: React.FC = () => {
                     {effectiveRole}
                   </span>
                 </div>
-                <p className="text-[10px] text-stone-400">Role-aware live concierge</p>
+                <p className="text-[10px] text-stone-400">Role-aware live Groq assistant</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close assistant"
-              className="rounded-lg p-1 text-stone-300 hover:bg-moss-800 hover:text-white"
-            >
-              <X size={18} />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setMessages([initialGreeting])}
+                aria-label="Reset conversation"
+                title="Reset chat"
+                className="rounded-lg p-1.5 text-stone-300 hover:bg-moss-800 hover:text-white"
+              >
+                <RotateCcw size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close assistant"
+                className="rounded-lg p-1.5 text-stone-300 hover:bg-moss-800 hover:text-white"
+              >
+                <X size={18} />
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto bg-stone-50 p-4 text-xs">
+          <div className="flex-1 space-y-3 overflow-y-auto bg-stone-50 p-4 text-xs dark:bg-[#0F1410]">
             {messages.map((m, idx) => (
-              <div
-                key={idx}
-                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
-                <div
-                  className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 leading-relaxed ${
-                    m.role === 'user'
-                      ? 'bg-moss text-white'
-                      : 'border border-stone-200 bg-white text-moss shadow-sm'
-                  }`}
-                >
-                  {m.content}
+              <div key={idx} className="space-y-1.5">
+                <div className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    className={`group relative max-w-[88%] whitespace-pre-line rounded-2xl px-3.5 py-2.5 leading-relaxed ${
+                      m.role === 'user'
+                        ? 'bg-moss text-white dark:bg-coral'
+                        : 'border border-stone-200 bg-white text-moss shadow-sm dark:border-moss-800 dark:bg-moss-900 dark:text-stone-100'
+                    }`}
+                  >
+                    {m.content}
+                    {m.role === 'assistant' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(m.content);
+                          setCopiedIdx(idx);
+                          setTimeout(() => setCopiedIdx(null), 1500);
+                        }}
+                        aria-label="Copy response"
+                        className="mt-2 inline-flex items-center gap-1 text-[10px] text-stone-500 hover:text-coral dark:text-stone-400"
+                      >
+                        <Copy size={10} />
+                        {copiedIdx === idx ? 'Copied' : 'Copy'}
+                      </button>
+                    )}
+                  </div>
                 </div>
+
+                {m.actions && m.actions.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pl-1">
+                    {m.actions.map((act) => (
+                      <button
+                        key={act.to + act.label}
+                        type="button"
+                        onClick={() => {
+                          navigate(act.to);
+                          setOpen(false);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border border-coral/40 bg-coral-50 px-2.5 py-1 text-[10px] font-semibold text-coral-700 hover:bg-coral hover:text-white dark:bg-coral/15 dark:text-coral-300"
+                      >
+                        <span>{act.label}</span>
+                        <ArrowUpRight size={11} />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {sending && (
               <div className="flex justify-start">
-                <div className="rounded-2xl border border-stone-200 bg-white px-3.5 py-2 text-[11px] text-stone-500">
+                <div className="rounded-2xl border border-stone-200 bg-white px-3.5 py-2 text-[11px] text-stone-500 dark:border-moss-800 dark:bg-moss-900 dark:text-stone-300">
                   Thinking…
                 </div>
               </div>
             )}
           </div>
 
-          {/* Quick prompts */}
-          <div className="flex gap-1.5 overflow-x-auto border-t border-stone-200 bg-white px-3 py-2">
+          <div className="flex gap-1.5 overflow-x-auto border-t border-stone-200 bg-white px-3 py-2 dark:border-moss-800 dark:bg-moss-950">
             {quickPrompts.map((prompt) => (
               <button
                 key={prompt}
                 type="button"
                 onClick={() => sendMessage(prompt)}
                 disabled={sending}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[10px] font-medium text-moss hover:border-coral hover:text-coral"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-stone-200 bg-stone-50 px-2.5 py-1 text-[10px] font-medium text-moss hover:border-coral hover:text-coral dark:border-moss-700 dark:bg-moss-900 dark:text-stone-200"
               >
                 <Sparkles size={10} className="text-coral" />
                 {prompt}
@@ -159,7 +221,7 @@ export const SeaturaChatbot: React.FC = () => {
               e.preventDefault();
               sendMessage(input);
             }}
-            className="flex items-center gap-2 border-t border-stone-200 bg-white p-3"
+            className="flex items-center gap-2 border-t border-stone-200 bg-white p-3 dark:border-moss-800 dark:bg-moss-950"
           >
             <input
               type="text"
@@ -183,7 +245,7 @@ export const SeaturaChatbot: React.FC = () => {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open SEATURA AI assistant"
-          className="group flex items-center gap-2.5 rounded-full bg-moss-950 px-4 py-3 text-xs font-semibold text-white shadow-card-hover transition-all hover:bg-coral"
+          className="group flex items-center gap-2.5 rounded-full bg-moss-950 px-4 py-3 text-xs font-semibold text-white shadow-card-hover ring-1 ring-moss-700 transition-all hover:bg-coral"
         >
           <MessageSquare size={17} className="text-coral group-hover:text-white" />
           <span>SEATURA AI</span>
@@ -192,4 +254,3 @@ export const SeaturaChatbot: React.FC = () => {
     </div>
   );
 };
-

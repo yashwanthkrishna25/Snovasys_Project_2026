@@ -12,6 +12,11 @@
     scroll-behavior: smooth;
   }
 
+  html.dark {
+    background-color: #0f1410;
+    color: #f4f1ec;
+  }
+
   h1,
   h2,
   h3,
@@ -27,7 +32,7 @@
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full bg-moss px-6 py-3 text-sm font-medium text-stone-50 transition-all duration-300 hover:bg-moss-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-moss px-6 py-3 text-sm font-medium text-stone-50 transition-all duration-300 hover:bg-moss-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 dark:bg-stone-100 dark:text-moss-950 dark:hover:bg-white;
   }
 
   .btn-coral {
@@ -35,25 +40,34 @@
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-full border border-stone-200 bg-white px-6 py-3 text-sm font-medium text-moss transition-all duration-300 hover:border-moss hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-stone-200 bg-white px-6 py-3 text-sm font-medium text-moss transition-all duration-300 hover:border-moss hover:bg-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 dark:border-moss-700 dark:bg-moss-900 dark:text-stone-100 dark:hover:border-coral;
   }
 
   .card-editorial {
-    @apply rounded-2xl border border-stone-200 bg-white shadow-card transition-all duration-300;
+    @apply rounded-2xl border border-stone-200 bg-white shadow-card transition-all duration-300 dark:border-moss-800 dark:bg-moss-950/90 dark:text-stone-100;
   }
 
   .input-editorial {
-    @apply w-full rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm text-moss placeholder:text-stone-500 transition-colors focus:border-coral focus:outline-none focus:ring-2 focus:ring-coral/20 disabled:bg-stone-100 disabled:text-stone-600;
+    @apply w-full rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm text-moss placeholder:text-stone-500 transition-colors focus:border-coral focus:outline-none focus:ring-2 focus:ring-coral/20 disabled:bg-stone-100 disabled:text-stone-600 dark:border-moss-700 dark:bg-moss-900 dark:text-stone-100 dark:placeholder:text-stone-400 dark:disabled:bg-moss-800;
   }
 }
 
 /* Ambient subtle coral glow */
 .ambient-coral-glow {
   background: radial-gradient(
-    600px circle at 70% 25%,
-    rgba(255, 92, 122, 0.12),
+    650px circle at 70% 25%,
+    rgba(255, 92, 122, 0.14),
     rgba(217, 211, 201, 0.15) 45%,
     transparent 75%
+  );
+}
+
+html.dark .ambient-coral-glow {
+  background: radial-gradient(
+    700px circle at 70% 25%,
+    rgba(255, 92, 122, 0.18),
+    rgba(34, 42, 34, 0.35) 50%,
+    transparent 80%
   );
 }
 
@@ -67,4 +81,3 @@
     scroll-behavior: auto !important;
   }
 }
-
