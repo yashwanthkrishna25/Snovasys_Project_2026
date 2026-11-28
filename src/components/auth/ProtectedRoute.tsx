@@ -15,7 +15,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center bg-stone-100 text-moss dark:bg-[#0F1410] dark:text-stone-100">
         <SeaturaLoader label="Verifying your SEATURA session…" />
       </div>
     );

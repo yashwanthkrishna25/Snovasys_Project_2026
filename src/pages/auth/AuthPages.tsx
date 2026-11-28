@@ -13,11 +13,31 @@ import {
   registerSchema,
 } from '@/schemas/validation';
 import {
+  formatAuthError,
   loginWithEmail,
   loginWithGoogle,
   registerWithEmail,
   sendPasswordReset,
 } from '@/services/auth/authService';
+import { isEmulatorMode } from '@/services/firebase/config';
+
+const DEMO_ACCOUNTS = [
+  {
+    label: 'Attendee',
+    email: 'guest@seatura.demo',
+    pass: 'GuestPass123!',
+  },
+  {
+    label: 'Organizer',
+    email: 'organizer@seatura.demo',
+    pass: 'OrgPass123!',
+  },
+  {
+    label: 'Admin',
+    email: 'admin@seatura.demo',
+    pass: 'AdminPass123!',
+  },
+] as const;
 
 type LoginForm = { email: string; password: string };
 type RegisterForm = {
@@ -73,6 +93,7 @@ export const LoginPage: React.FC = () => {
 
   const {
     register,
+    setValue,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({ resolver: zodResolver(loginSchema) });
@@ -103,7 +124,19 @@ export const LoginPage: React.FC = () => {
     try {
       await loginWithEmail(data.email, data.password);
     } catch (err: unknown) {
-      setServerError(err instanceof Error ? err.message : 'Unable to sign in.');
+      setServerError(formatAuthError(err, 'Unable to sign in.'));
+    }
+  };
+
+  const handleQuickDemoLogin = async (email: string, password: string) => {
+    setServerError(null);
+    setGoogleSignedIn(false);
+    setValue('email', email);
+    setValue('password', password);
+    try {
+      await loginWithEmail(email, password);
+    } catch (err: unknown) {
+      setServerError(formatAuthError(err, 'Demo account sign-in failed. Run seed script or create an account.'));
     }
   };
 
@@ -116,9 +149,10 @@ export const LoginPage: React.FC = () => {
       navigate('/', { replace: true });
     } catch (err: unknown) {
       setServerError(
-        err instanceof Error
-          ? err.message
-          : 'Google sign-in failed. Ensure Google provider is enabled in Firebase Authentication.'
+        formatAuthError(
+          err,
+          'Google sign-in failed. Ensure Google provider is enabled in Firebase Authentication.'
+        )
       );
     } finally {
       setGoogleBusy(false);
@@ -213,6 +247,26 @@ export const LoginPage: React.FC = () => {
           disabled={googleBusy}
         />
 
+        {isEmulatorMode && (
+          <div className="mt-5 rounded-2xl border border-stone-200 bg-stone-50 p-3.5 dark:border-moss-700 dark:bg-moss-900/70">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-600 dark:text-stone-300">
+              Local Emulator Quick Sign-In
+            </p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {DEMO_ACCOUNTS.map((acc) => (
+                <button
+                  key={acc.label}
+                  type="button"
+                  onClick={() => handleQuickDemoLogin(acc.email, acc.pass)}
+                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-moss transition-colors hover:border-coral hover:text-coral dark:border-moss-700 dark:bg-moss-950 dark:text-stone-100"
+                >
+                  {acc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <p className="mt-6 text-center text-xs text-stone-600 dark:text-stone-400">
           New to SEATURA?{' '}
           <Link to="/register" className="font-semibold text-coral hover:underline">
@@ -254,7 +308,7 @@ export const RegisterPage: React.FC = () => {
         replace: true,
       });
     } catch (err: unknown) {
-      setServerError(err instanceof Error ? err.message : 'Registration failed.');
+      setServerError(formatAuthError(err, 'Registration failed.'));
     }
   };
 
@@ -269,9 +323,10 @@ export const RegisterPage: React.FC = () => {
       });
     } catch (err: unknown) {
       setServerError(
-        err instanceof Error
-          ? err.message
-          : 'Google sign-up failed. Ensure Google provider is enabled in Firebase Authentication.'
+        formatAuthError(
+          err,
+          'Google sign-up failed. Ensure Google provider is enabled in Firebase Authentication.'
+        )
       );
     } finally {
       setGoogleBusy(false);
@@ -471,7 +526,7 @@ export const ForgotPasswordPage: React.FC = () => {
       await sendPasswordReset(data.email);
       setSent(true);
     } catch (err: unknown) {
-      setServerError(err instanceof Error ? err.message : 'Unable to send reset email.');
+      setServerError(formatAuthError(err, 'Unable to send reset email.'));
     }
   };
 

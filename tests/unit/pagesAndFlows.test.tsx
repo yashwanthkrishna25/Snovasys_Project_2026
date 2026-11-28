@@ -38,12 +38,12 @@ describe('SEATURA UI Components & Route Pages', () => {
       </ThemeProvider>
     );
     const btn = screen.getByRole('button', { name: /Theme:/i });
-    expect(btn).toHaveTextContent('Theme: light');
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-
-    fireEvent.click(btn);
     expect(btn).toHaveTextContent('Theme: dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    fireEvent.click(btn);
+    expect(btn).toHaveTextContent('Theme: light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
 
   it('calls onExpired at most once when countdown reaches zero', async () => {

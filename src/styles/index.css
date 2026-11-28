@@ -71,6 +71,49 @@ html.dark .ambient-coral-glow {
   );
 }
 
+/* Crisp dark-theme readability across cards, dashboard sections, tables, nested pills, and borders */
+html.dark main [class~='text-moss']:not([class*='bg-white']):not([class*='btn-primary']),
+html.dark .card-editorial [class~='text-moss']:not([class*='bg-white']):not([class*='btn-primary']) {
+  color: #f4f1ec;
+}
+
+html.dark main [class~='text-stone-600'],
+html.dark .card-editorial [class~='text-stone-600'] {
+  color: #c5c0b8;
+}
+
+html.dark main [class~='text-stone-500'],
+html.dark .card-editorial [class~='text-stone-500'] {
+  color: #a19c93;
+}
+
+html.dark .card-editorial [class~='bg-stone-50'],
+html.dark main [class~='bg-stone-50'] {
+  background-color: #182019;
+}
+
+html.dark .card-editorial [class~='bg-stone-100']:not([class*='btn-']) {
+  background-color: #1f2820;
+}
+
+html.dark .card-editorial [class~='border-stone-200'],
+html.dark main [class~='border-stone-200'] {
+  border-color: #2b362b;
+}
+
+html.dark .card-editorial [class~='divide-stone-200'] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #2b362b;
+}
+
+html.dark table thead[class~='bg-stone-50'] {
+  background-color: #161d17;
+  color: #d6d2ca;
+}
+
+html.dark table tbody tr:hover {
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

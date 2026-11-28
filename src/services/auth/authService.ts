@@ -18,6 +18,54 @@ function requireFirebaseAuth() {
   return firebaseAuth;
 }
 
+export function formatAuthError(err: unknown, fallback = 'Authentication failed.'): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const msg = err instanceof Error ? err.message : '';
+
+  if (code.includes('auth/user-not-found') || msg.includes('auth/user-not-found')) {
+    return 'No account found with this email. Please create an account first or use one of the demo accounts below.';
+  }
+  if (
+    code.includes('auth/invalid-credential') ||
+    code.includes('auth/wrong-password') ||
+    msg.includes('auth/invalid-credential') ||
+    msg.includes('auth/wrong-password')
+  ) {
+    return 'Incorrect email or password, or this account has not been registered yet.';
+  }
+  if (code.includes('auth/email-already-in-use') || msg.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Try signing in instead.';
+  }
+  if (code.includes('auth/weak-password') || msg.includes('auth/weak-password')) {
+    return 'Password is too weak. Use at least 8 characters with uppercase, lowercase, and a number.';
+  }
+  if (code.includes('auth/popup-closed-by-user') || msg.includes('auth/popup-closed-by-user')) {
+    return 'Google sign-in popup was closed before finishing. Please try again.';
+  }
+  if (code.includes('auth/popup-blocked') || msg.includes('auth/popup-blocked')) {
+    return 'Popup was blocked by your browser. Please allow popups for this site and retry.';
+  }
+  if (
+    code.includes('auth/operation-not-allowed') ||
+    msg.includes('auth/operation-not-allowed')
+  ) {
+    return 'This sign-in method is disabled in Firebase Console. Enable Email/Password and Google in Firebase Authentication.';
+  }
+  if (
+    code.includes('auth/network-request-failed') ||
+    msg.includes('auth/network-request-failed')
+  ) {
+    return 'Unable to reach Firebase Authentication. Check your network or verify local emulators are running.';
+  }
+  if (code.includes('auth/too-many-requests') || msg.includes('auth/too-many-requests')) {
+    return 'Too many failed attempts. Please wait a minute before trying again.';
+  }
+  return msg || fallback;
+}
+
 export async function registerWithEmail(params: {
   displayName: string;
   email: string;

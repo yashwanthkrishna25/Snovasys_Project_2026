@@ -460,8 +460,8 @@ export const CheckoutHoldPage: React.FC = () => {
                     onClick={() => setPaymentMethod(opt.id)}
                     className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-3 py-3 text-xs font-semibold transition-all ${
                       paymentMethod === opt.id
-                        ? 'border-coral bg-coral-50 text-coral-700 shadow-sm'
-                        : 'border-stone-200 bg-white text-moss hover:border-moss'
+                        ? 'border-coral bg-coral-50 text-coral-700 shadow-sm dark:border-coral dark:bg-coral/20 dark:text-coral-200'
+                        : 'border-stone-200 bg-white text-moss hover:border-moss dark:border-moss-700 dark:bg-moss-900 dark:text-stone-200 dark:hover:border-coral'
                     }`}
                   >
                     <opt.icon size={18} />
@@ -647,7 +647,7 @@ export const MyBookingsPage: React.FC = () => {
             >
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="rounded-lg bg-stone-100 px-2.5 py-1 font-mono text-xs font-semibold text-moss">
+                  <span className="rounded-lg bg-stone-100 px-2.5 py-1 font-mono text-xs font-semibold text-moss dark:bg-moss-800 dark:text-stone-100">
                     {b.bookingReference}
                   </span>
                   <StatusBadge status={b.status} />
@@ -810,7 +810,7 @@ export const BookingDetailPage: React.FC = () => {
             <span className="font-mono text-xs tracking-widest text-coral-300">
               {booking.bookingReference}
             </span>
-            <StatusBadge status={booking.status} className="bg-white" />
+            <StatusBadge status={booking.status} className="bg-white/95 dark:bg-moss-950/90" />
           </div>
           <h1 className="mt-3 font-serif text-3xl font-semibold">{booking.eventTitle}</h1>
           <p className="mt-1 text-xs text-stone-300">
@@ -1070,7 +1070,7 @@ export const ProfilePage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-medium text-moss">Upload Avatar Photo</label>
-              <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-2.5 text-xs font-medium text-moss hover:border-coral">
+              <label className="mt-1.5 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-stone-300 bg-stone-50 px-4 py-2.5 text-xs font-medium text-moss hover:border-coral dark:border-moss-700 dark:bg-moss-900 dark:text-stone-100">
                 <Upload size={14} className="text-coral" />
                 <span>Choose Image</span>
                 <input

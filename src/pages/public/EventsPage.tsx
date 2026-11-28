@@ -113,13 +113,13 @@ export const EventsPage: React.FC = () => {
         <span className="text-xs font-semibold uppercase tracking-[0.2em] text-coral">
           Live Firestore Directory
         </span>
-        <h1 className="mt-2 font-serif text-4xl font-semibold text-moss">
+        <h1 className="mt-2 font-serif text-4xl font-semibold text-moss dark:text-stone-100">
           Discover Upcoming Events
         </h1>
-        <p className="mt-3 text-sm text-stone-600">
+        <p className="mt-3 text-sm text-stone-600 dark:text-stone-400">
           Search any city (e.g. Hyderabad, Bengaluru, Mumbai) or category. Availability updates in
           real time via{' '}
-          <code className="rounded bg-stone-200 px-1.5 py-0.5 text-xs">
+          <code className="rounded bg-stone-200 px-1.5 py-0.5 text-xs dark:bg-moss-800 dark:text-stone-200">
             capacity - activeHeldSeats - confirmedSeats
           </code>
           .
@@ -192,14 +192,14 @@ export const EventsPage: React.FC = () => {
         {/* City quick pills */}
         {availableCities.length > 0 && (
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-medium text-stone-500">Cities:</span>
+            <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">Cities:</span>
             <button
               type="button"
               onClick={() => updateLocationParam('')}
               className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
                 !locationFilter
-                  ? 'bg-moss text-white'
-                  : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral'
+                  ? 'bg-moss text-white dark:bg-coral dark:text-white'
+                  : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral dark:border-moss-700 dark:bg-moss-900 dark:text-stone-200'
               }`}
             >
               All Cities
@@ -212,7 +212,7 @@ export const EventsPage: React.FC = () => {
                 className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
                   locationFilter.toLowerCase() === city.toLowerCase()
                     ? 'bg-coral text-white'
-                    : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral'
+                    : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral dark:border-moss-700 dark:bg-moss-900 dark:text-stone-200'
                 }`}
               >
                 {city}
@@ -221,8 +221,8 @@ export const EventsPage: React.FC = () => {
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-stone-200 pt-4">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-moss">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-stone-200 pt-4 dark:border-moss-800">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-moss dark:text-stone-200">
             <input
               type="checkbox"
               checked={onlyAvailable}
@@ -233,14 +233,16 @@ export const EventsPage: React.FC = () => {
           </label>
 
           <div className="flex items-center gap-3 text-xs">
-            <span className="text-stone-600 tabular-nums">{filtered.length} event(s)</span>
+            <span className="text-stone-600 dark:text-stone-400 tabular-nums">
+              {filtered.length} event(s)
+            </span>
             <select
               value={sortBy}
               onChange={(e) =>
                 setSortBy(e.target.value as 'date' | 'availability' | 'price' | 'title')
               }
               aria-label="Sort events"
-              className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-moss focus:border-coral focus:outline-none"
+              className="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-moss focus:border-coral focus:outline-none dark:border-moss-700 dark:bg-moss-900 dark:text-stone-100"
             >
               <option value="date">Sort by Date</option>
               <option value="availability">Most Available</option>

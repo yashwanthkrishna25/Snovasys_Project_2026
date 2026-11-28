@@ -39,9 +39,9 @@ export const QrCodeBox: React.FC<{
   }
 
   return (
-    <div className="inline-flex flex-col items-center rounded-2xl border border-stone-200 bg-white p-3 shadow-sm">
+    <div className="inline-flex flex-col items-center rounded-2xl border border-stone-200 bg-white p-3 text-[#222A22] shadow-sm dark:border-moss-700">
       <img src={dataUrl} alt={label || 'QR Code'} width={size} height={size} className="rounded-lg" />
-      {label && <span className="mt-2 text-[11px] font-medium text-stone-600">{label}</span>}
+      {label && <span className="mt-2 text-[11px] font-medium !text-[#57534e]">{label}</span>}
     </div>
   );
 };

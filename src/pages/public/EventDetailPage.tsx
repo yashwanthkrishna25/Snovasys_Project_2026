@@ -118,7 +118,7 @@ export const EventDetailPage: React.FC = () => {
             <span className="rounded-full bg-coral px-3 py-1 text-xs font-semibold">
               {event.category}
             </span>
-            <StatusBadge status={event.status} className="bg-white" />
+            <StatusBadge status={event.status} className="bg-white/95 dark:bg-moss-950/90" />
           </div>
           <h1 className="mt-3 font-serif text-3xl font-semibold sm:text-5xl">{event.title}</h1>
           <div className="mt-4 flex flex-wrap items-center gap-5 text-sm text-stone-200">
@@ -147,11 +147,11 @@ export const EventDetailPage: React.FC = () => {
               {event.description}
             </p>
             {event.highlights && event.highlights.length > 0 && (
-              <div className="mt-5 flex flex-wrap gap-2 border-t border-stone-200 pt-4">
+              <div className="mt-5 flex flex-wrap gap-2 border-t border-stone-200 pt-4 dark:border-moss-800">
                 {event.highlights.map((h) => (
                   <span
                     key={h}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-moss"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-stone-100 px-3 py-1 text-xs font-medium text-moss dark:bg-moss-800 dark:text-stone-100"
                   >
                     <Sparkles size={12} className="text-coral" />
                     {h}
@@ -228,11 +228,11 @@ export const EventDetailPage: React.FC = () => {
             </div>
 
             {isValidQty && Number(event.pricePerSeat ?? 0) > 0 && (
-              <div className="mt-4 flex items-center justify-between rounded-xl border border-coral-200 bg-coral-50 px-4 py-2.5 text-xs">
-                <span className="font-medium text-moss">
+              <div className="mt-4 flex items-center justify-between rounded-xl border border-coral-200 bg-coral-50 px-4 py-2.5 text-xs dark:border-coral/30 dark:bg-coral/15">
+                <span className="font-medium text-moss dark:text-stone-100">
                   Estimated Total ({parsedNumber} seat{parsedNumber > 1 ? 's' : ''})
                 </span>
-                <span className="font-bold text-coral-700 tabular-nums">
+                <span className="font-bold text-coral-700 dark:text-coral-300 tabular-nums">
                   {formatSeatPrice(parsedNumber * Number(event.pricePerSeat ?? 0), event.currency)}
                 </span>
               </div>
@@ -242,7 +242,7 @@ export const EventDetailPage: React.FC = () => {
               <div>
                 <label
                   htmlFor="seat-quantity"
-                  className="block text-xs font-semibold uppercase tracking-wider text-moss"
+                  className="block text-xs font-semibold uppercase tracking-wider text-moss dark:text-stone-200"
                 >
                   Select Seat Quantity
                 </label>
@@ -255,7 +255,7 @@ export const EventDetailPage: React.FC = () => {
                       const curr = Number.isInteger(Number(seatInput)) ? Number(seatInput) : 1;
                       setSeatInput(String(Math.max(1, curr - 1)));
                     }}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-white text-moss hover:border-moss disabled:opacity-40"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-white text-moss hover:border-moss disabled:opacity-40 dark:border-moss-700 dark:bg-moss-900 dark:text-stone-100 dark:hover:border-coral"
                   >
                     <Minus size={16} />
                   </button>
@@ -278,7 +278,7 @@ export const EventDetailPage: React.FC = () => {
                       const curr = Number.isInteger(Number(seatInput)) ? Number(seatInput) : 0;
                       setSeatInput(String(Math.min(availableSeats, curr + 1)));
                     }}
-                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-white text-moss hover:border-moss disabled:opacity-40"
+                    className="flex h-11 w-11 items-center justify-center rounded-xl border border-stone-200 bg-white text-moss hover:border-moss disabled:opacity-40 dark:border-moss-700 dark:bg-moss-900 dark:text-stone-100 dark:hover:border-coral"
                   >
                     <Plus size={16} />
                   </button>

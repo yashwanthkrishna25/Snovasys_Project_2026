@@ -78,7 +78,7 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
               />
             </button>
           )}
-          <StatusBadge status={event.status} className="bg-white/95" />
+          <StatusBadge status={event.status} className="bg-white/95 dark:bg-moss-950/90" />
         </div>
         <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-xs text-stone-100">
           <span className="inline-flex items-center gap-1.5 font-medium">

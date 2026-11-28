@@ -235,24 +235,29 @@ export const OrganizerEventsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          await createEventApi({
-                            title: `${ev.title} (Copy)`,
-                            description: ev.description,
-                            category: ev.category,
-                            coverImage: ev.coverImage,
-                            venue: ev.venue,
-                            city: ev.city,
-                            country: ev.country,
-                            eventDate: ev.eventDate,
-                            startTime: ev.startTime,
-                            endTime: ev.endTime,
-                            pricePerSeat: ev.pricePerSeat,
-                            currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
-                            highlights: ev.highlights,
-                            capacity: ev.capacity,
-                            status: 'draft',
-                          });
-                          load();
+                          try {
+                            setError(null);
+                            await createEventApi({
+                              title: `${ev.title} (Copy)`,
+                              description: ev.description,
+                              category: ev.category,
+                              coverImage: ev.coverImage,
+                              venue: ev.venue,
+                              city: ev.city,
+                              country: ev.country,
+                              eventDate: ev.eventDate,
+                              startTime: ev.startTime,
+                              endTime: ev.endTime,
+                              pricePerSeat: ev.pricePerSeat,
+                              currency: (ev.currency as 'INR' | 'USD' | 'EUR') || 'INR',
+                              highlights: ev.highlights,
+                              capacity: ev.capacity,
+                              status: 'draft',
+                            });
+                            await load();
+                          } catch (err: unknown) {
+                            setError(err instanceof Error ? err.message : 'Unable to clone event.');
+                          }
                         }}
                         className="inline-flex items-center gap-1 font-medium text-stone-600 hover:text-coral dark:text-stone-300"
                       >
@@ -262,8 +267,15 @@ export const OrganizerEventsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await publishEventApi(ev.eventId, ev.status !== 'published');
-                            load();
+                            try {
+                              setError(null);
+                              await publishEventApi(ev.eventId, ev.status !== 'published');
+                              await load();
+                            } catch (err: unknown) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to update status.'
+                              );
+                            }
                           }}
                           className="font-medium text-coral hover:underline"
                         >
@@ -274,10 +286,15 @@ export const OrganizerEventsPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={async () => {
-                            await archiveEventApi(ev.eventId);
-                            load();
+                            try {
+                              setError(null);
+                              await archiveEventApi(ev.eventId);
+                              await load();
+                            } catch (err: unknown) {
+                              setError(err instanceof Error ? err.message : 'Unable to archive event.');
+                            }
                           }}
-                          className="font-medium text-stone-600 hover:text-status-error"
+                          className="font-medium text-stone-600 hover:text-status-error dark:text-stone-300"
                         >
                           Archive
                         </button>
@@ -591,12 +608,12 @@ export const EventFormPage: React.FC<{ mode: 'create' | 'edit' }> = ({ mode }) =
             </div>
 
             {/* Cover Photo Upload + URL */}
-            <div className="sm:col-span-2 space-y-3 rounded-2xl border border-stone-200 bg-stone-50 p-4">
+            <div className="sm:col-span-2 space-y-3 rounded-2xl border border-stone-200 bg-stone-50 p-4 dark:border-moss-700 dark:bg-moss-900">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-moss">
+                <label className="text-xs font-semibold text-moss dark:text-stone-100">
                   Event Cover Photo (Upload from Device or Paste URL)
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-moss px-3.5 py-1.5 text-xs font-medium text-white hover:bg-moss-800">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-moss px-3.5 py-1.5 text-xs font-medium text-white hover:bg-moss-800 dark:bg-stone-100 dark:text-moss-950">
                   <Upload size={13} />
                   Upload Photo
                   <input
@@ -980,7 +997,7 @@ export const OrganizerAnalyticsPage: React.FC = () => {
                     {used} / {ev.capacity} ({pct}%)
                   </span>
                 </div>
-                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-200">
+                <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-moss-800">
                   <div className="h-full rounded-full bg-coral" style={{ width: `${pct}%` }} />
                 </div>
               </div>

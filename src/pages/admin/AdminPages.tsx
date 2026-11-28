@@ -146,7 +146,7 @@ export const AdminDashboardPage: React.FC = () => {
                           {cat.count} event(s) &bull; {cat.seatsBooked} seats booked
                         </span>
                       </div>
-                      <div className="mt-1.5 h-2 w-full rounded-full bg-stone-200">
+                      <div className="mt-1.5 h-2 w-full rounded-full bg-stone-200 dark:bg-moss-800">
                         <div className="h-full rounded-full bg-coral" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
@@ -433,8 +433,13 @@ export const AdminEventsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          await publishEventApi(ev.eventId, ev.status !== 'published');
-                          load();
+                          try {
+                            setError(null);
+                            await publishEventApi(ev.eventId, ev.status !== 'published');
+                            await load();
+                          } catch (err: unknown) {
+                            setError(err instanceof Error ? err.message : 'Unable to update status.');
+                          }
                         }}
                         className="font-medium text-coral hover:underline"
                       >
@@ -445,10 +450,15 @@ export const AdminEventsPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          await archiveEventApi(ev.eventId);
-                          load();
+                          try {
+                            setError(null);
+                            await archiveEventApi(ev.eventId);
+                            await load();
+                          } catch (err: unknown) {
+                            setError(err instanceof Error ? err.message : 'Unable to archive event.');
+                          }
                         }}
-                        className="font-medium text-stone-600 hover:text-status-error"
+                        className="font-medium text-stone-600 hover:text-status-error dark:text-stone-300"
                       >
                         Archive
                       </button>
