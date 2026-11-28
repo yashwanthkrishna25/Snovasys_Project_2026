@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { SeaturaLogo } from '@/components/branding/SeaturaLogo';
 import { SeaturaIcon, type SeaturaIconName } from '@/components/icons/SeaturaIcon';
@@ -27,7 +27,12 @@ export const DashboardShell: React.FC<{
   const { profile, role, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -92,6 +97,23 @@ export const DashboardShell: React.FC<{
         <SeaturaIcon name="logout" size={16} />
         <span>Logout</span>
       </button>
+
+      <div className="mt-3 flex gap-2 border-t border-moss-800/40 pt-3 lg:hidden">
+        <Link
+          to="/"
+          onClick={() => setMobileNavOpen(false)}
+          className="btn-secondary flex-1 py-2 px-3 text-xs"
+        >
+          Home
+        </Link>
+        <Link
+          to="/events"
+          onClick={() => setMobileNavOpen(false)}
+          className="btn-coral flex-1 py-2 px-3 text-xs"
+        >
+          Browse Events
+        </Link>
+      </div>
     </nav>
   );
 
@@ -141,11 +163,11 @@ export const DashboardShell: React.FC<{
         )}
       </aside>
 
-      <div className="flex-1 min-w-0">
+      <div className="flex-1 min-w-0 w-full">
         <header className="border-b border-stone-200 bg-white/80 px-4 py-4 backdrop-blur-sm dark:border-moss-800 dark:bg-moss-950/80 sm:px-8 sm:py-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="font-serif text-xl font-semibold text-moss dark:text-stone-100 sm:text-3xl truncate">
+            <div className="min-w-0 flex-1">
+              <h1 className="font-serif text-xl font-semibold text-moss dark:text-stone-100 sm:text-3xl break-words">
                 {title}
               </h1>
               {subtitle && (
@@ -174,7 +196,7 @@ export const DashboardShell: React.FC<{
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="p-4 pb-24 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );

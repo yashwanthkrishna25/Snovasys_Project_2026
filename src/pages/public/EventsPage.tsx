@@ -4,7 +4,7 @@ import { MapPin } from 'lucide-react';
 import { EventCard } from '@/components/events/EventCard';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { EmptyState, ErrorBanner, SkeletonCard } from '@/components/ui/UIPrimitives';
-import { subscribePublishedEvents } from '@/services/events/eventService';
+import { listEventsApi, subscribePublishedEvents } from '@/services/events/eventService';
 import { EVENT_CATEGORIES, type SeaturaEvent } from '@/types/domain';
 
 const PAGE_SIZE = 9;
@@ -31,18 +31,37 @@ export const EventsPage: React.FC = () => {
 
   useEffect(() => {
     setLoading(true);
+    let active = true;
     const unsub = subscribePublishedEvents(
-      (list) => {
+      async (list) => {
+        if (!active) return;
+        if (list.length === 0) {
+          try {
+            const fetched = await listEventsApi();
+            if (active && fetched.length > 0) {
+              setEvents(fetched);
+              setError(null);
+              setLoading(false);
+              return;
+            }
+          } catch {
+            // Keep snapshot list when RPC fallback isn't needed
+          }
+        }
         setEvents(list);
         setError(null);
         setLoading(false);
       },
       (err) => {
+        if (!active) return;
         setError(err.message || 'Unable to load published events.');
         setLoading(false);
       }
     );
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   const availableCities = useMemo(
@@ -180,13 +199,20 @@ export const EventsPage: React.FC = () => {
             />
           </div>
 
-          <input
-            type="date"
-            value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
-            aria-label="Filter by date"
-            className="input-editorial"
-          />
+          <div className="relative flex items-center">
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              aria-label="Filter by date"
+              className="input-editorial"
+            />
+            {!dateFilter && (
+              <span className="pointer-events-none absolute left-3.5 text-xs text-stone-500 dark:text-stone-400 sm:hidden">
+                Filter by date (optional)
+              </span>
+            )}
+          </div>
         </div>
 
         {/* City quick pills */}

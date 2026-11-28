@@ -1,7 +1,6 @@
 import {
   collection,
   onSnapshot,
-  orderBy,
   query,
   where,
   type Unsubscribe,
@@ -166,14 +165,15 @@ export function subscribeMyBookings(
     onData([]);
     return () => {};
   }
-  const q = query(
-    collection(firestoreDb, 'bookings'),
-    where('userId', '==', userId),
-    orderBy('createdAt', 'desc')
-  );
+  const q = query(collection(firestoreDb, 'bookings'), where('userId', '==', userId));
   return onSnapshot(
     q,
-    (snap) => onData(snap.docs.map((d) => d.data() as Booking)),
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as Booking)
+          .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+      ),
     (err) => onError?.(err)
   );
 }
@@ -187,14 +187,15 @@ export function subscribeMyHolds(
     onData([]);
     return () => {};
   }
-  const q = query(
-    collection(firestoreDb, 'holds'),
-    where('userId', '==', userId),
-    orderBy('createdAt', 'desc')
-  );
+  const q = query(collection(firestoreDb, 'holds'), where('userId', '==', userId));
   return onSnapshot(
     q,
-    (snap) => onData(snap.docs.map((d) => d.data() as SeatHold)),
+    (snap) =>
+      onData(
+        snap.docs
+          .map((d) => d.data() as SeatHold)
+          .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+      ),
     (err) => onError?.(err)
   );
 }
@@ -207,12 +208,14 @@ export function subscribeMyNotifications(
     onData([]);
     return () => {};
   }
-  const q = query(
-    collection(firestoreDb, 'notifications'),
-    where('userId', '==', userId),
-    orderBy('createdAt', 'desc')
+  const q = query(collection(firestoreDb, 'notifications'), where('userId', '==', userId));
+  return onSnapshot(q, (snap) =>
+    onData(
+      snap.docs
+        .map((d) => d.data() as NotificationItem)
+        .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0))
+    )
   );
-  return onSnapshot(q, (snap) => onData(snap.docs.map((d) => d.data() as NotificationItem)));
 }
 
 export async function markNotificationReadApi(notificationId: string): Promise<void> {

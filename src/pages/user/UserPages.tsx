@@ -137,9 +137,15 @@ export const UserDashboardPage: React.FC = () => {
         : item
   );
 
+  const firstName =
+    profile?.displayName?.trim().split(' ')[0] ||
+    user?.displayName?.trim().split(' ')[0] ||
+    user?.email?.split('@')[0] ||
+    'Member';
+
   return (
     <DashboardShell
-      title={`Welcome back, ${profile?.displayName?.split(' ')[0] || 'Guest'}`}
+      title={`Welcome back, ${firstName}`}
       subtitle="Live overview of your 3D seat holds, QR/Card confirmations, saved favorites, and personalized seat picks."
       workspaceBadge="Attendee Hub"
       items={navItems}
@@ -319,7 +325,7 @@ export const UserDashboardPage: React.FC = () => {
       <div className="mt-6">
         <SolarisDashboardVisual
           role="attendee"
-          greeting={`Welcome, ${profile?.displayName?.split(' ')[0] || 'Attendee'}`}
+          greeting={`Welcome, ${firstName}`}
           headlineStatLabel="Total Confirmed Spend"
           headlineStatValue={formatSeatPrice(totalSpent, 'INR')}
           headlineSubtext={`${confirmedBookings.length} active QR pass(es) & ${activeHolds.length} pending hold(s)`}

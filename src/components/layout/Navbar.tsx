@@ -1,17 +1,25 @@
-import React, { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import { SeaturaLogo } from '@/components/branding/SeaturaLogo';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { prefetchRoute } from '@/utils/routePrefetch';
+import { getRoleWorkspaceNav } from '@/utils/roleNav';
 
 export const Navbar: React.FC = () => {
   const { user, role, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname, location.search]);
+
+  const roleWorkspace = getRoleWorkspaceNav(role);
 
   const dashboardPath =
     role === 'admin'
@@ -129,50 +137,69 @@ export const Navbar: React.FC = () => {
       </div>
 
       {mobileOpen && (
-        <div className="border-t border-stone-200 bg-white px-4 py-4 dark:border-moss-800 dark:bg-moss-950 md:hidden">
-          <div className="flex flex-col gap-3">
+        <div className="max-h-[calc(100vh-4.2rem)] overflow-y-auto border-t border-stone-200 bg-white px-4 py-4 dark:border-moss-800 dark:bg-moss-950 md:hidden">
+          <div className="flex flex-col gap-2">
             <Link
               to="/"
               onClick={() => setMobileOpen(false)}
-              className="py-1.5 text-sm font-medium text-moss dark:text-stone-100"
+              className="rounded-xl px-3 py-2 text-sm font-medium text-moss hover:bg-stone-100 dark:text-stone-100 dark:hover:bg-moss-900"
             >
               Discover
             </Link>
             <Link
               to="/events"
               onClick={() => setMobileOpen(false)}
-              className="py-1.5 text-sm font-medium text-moss dark:text-stone-100"
+              className="rounded-xl px-3 py-2 text-sm font-medium text-moss hover:bg-stone-100 dark:text-stone-100 dark:hover:bg-moss-900"
             >
               Events
             </Link>
             <Link
               to="/#how-it-works"
               onClick={() => setMobileOpen(false)}
-              className="py-1.5 text-sm font-medium text-moss dark:text-stone-100"
+              className="rounded-xl px-3 py-2 text-sm font-medium text-moss hover:bg-stone-100 dark:text-stone-100 dark:hover:bg-moss-900"
             >
               How It Works
             </Link>
             <Link
               to="/about"
               onClick={() => setMobileOpen(false)}
-              className="py-1.5 text-sm font-medium text-moss dark:text-stone-100"
+              className="rounded-xl px-3 py-2 text-sm font-medium text-moss hover:bg-stone-100 dark:text-stone-100 dark:hover:bg-moss-900"
             >
               About
             </Link>
             <div className="mt-2 flex flex-col gap-2 border-t border-stone-200 pt-3 dark:border-moss-800">
               {user ? (
                 <>
+                  <p className="px-3 text-[10px] font-semibold uppercase tracking-widest text-coral">
+                    {roleWorkspace.badge}
+                  </p>
+                  {roleWorkspace.items.map((item) => (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onMouseEnter={() => prefetchRoute(item.to)}
+                      onClick={() => setMobileOpen(false)}
+                      className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium ${
+                        location.pathname === item.to
+                          ? 'bg-coral text-white'
+                          : 'text-moss hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-moss-900'
+                      }`}
+                    >
+                      <SeaturaIcon name={item.icon} size={15} />
+                      <span>{item.label}</span>
+                    </Link>
+                  ))}
                   <Link
                     to={dashboardPath}
                     onClick={() => setMobileOpen(false)}
-                    className="btn-primary w-full justify-center"
+                    className="btn-primary mt-1 w-full justify-center text-xs"
                   >
-                    Go to Dashboard
+                    Open {roleWorkspace.badge}
                   </Link>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="btn-secondary w-full justify-center"
+                    className="btn-secondary w-full justify-center text-xs"
                   >
                     Log out
                   </button>

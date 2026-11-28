@@ -222,7 +222,26 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Verified and deduplicated unused state declarations in `UserPages.tsx`, ran full production build, Vitest unit suite, and verified emulator-backed seat hold/confirm locking.
 - **How the correction was tested:**
   - Built frontend (`npm run build`), executed `npm run test:unit`, verified seat lock/confirm isolation on running Firebase Emulators, and confirmed live `http://localhost:5173`.
-- **Commit reference:** Pending commit on `master`.
+- **Commit reference:** `b88f77d` (`feat: 3D Hall & Seat POV in all role dashboards, lazy Three.js & route prefetching`)
+
+---
+
+## Entry 13 — Mobile Responsive Polish, Unified Role Navigation, Starter Production Catalog & Index-Free Queries
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Fix mobile responsiveness and horizontal text/button clipping on small screens, unify the top mobile menu across public routes and role dashboards so switching sections never shows mismatched menus, fix blank dark-mode date picker visibility on EventsPage, auto-populate starter showcase events when production Firestore is empty, eliminate composite-index query crashes on Vercel deployments, verify everything, and update GitHub.
+- **What the AI generated:**
+  - Strict `overflow-x: hidden` + `min-w-0` grid bounds in `src/styles/index.css`, `AppLayout.tsx`, `HomePage.tsx`, and responsive 14-seat hall rows (`overflow-x-auto`) in `EventArenaScene.tsx`.
+  - Shared `src/utils/roleNav.ts` powering both `Navbar.tsx` (signed-in mobile role navigation drawer + auto-close on route change) and `DashboardShell.tsx` (`Home` / `Browse Events` shortcuts, `pb-24` bottom safe clearance, clean title wrapping).
+  - Visible mobile label + native dark `color-scheme` on `EventsPage.tsx` date filter, plus `ensureStarterCatalogOnce()` in `api/_lib/rpcDispatcher.ts` + `subscribePublishedEvents` RPC fallback in `eventService.ts` + removal of composite-indexed `where + orderBy` calls across `rpcDispatcher.ts`, `inventoryService.ts`, and `bookingService.ts`.
+- **What was wrong or incomplete:**
+  - Initial `api/` serverless and client queries relied on `.where(...).orderBy(...)` composite indexes that throw `FAILED_PRECONDITION` on fresh Firebase projects before indexes are deployed.
+- **What was changed manually:**
+  - Replaced composite-indexed queries with equality/in queries sorted safely in memory and verified production TypeScript build + Vitest unit suite.
+- **How the correction was tested:**
+  - Verified full TypeScript + Vite build (`npm run build`), `npm run lint`, and `npm run test:unit` before pushing to GitHub `main`.
+- **Commit reference:** Pending commit on `main`.
 
 
 

@@ -196,26 +196,26 @@ export const HomePage: React.FC = () => {
     <div className="overflow-x-hidden">
       {/* Hero Section */}
       <section className="relative ambient-coral-glow border-b border-stone-200/80 dark:border-moss-800">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-14 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-20">
+        <div className="mx-auto grid max-w-7xl items-center gap-8 sm:gap-12 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:px-8 lg:py-20">
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65 }}
-            className="lg:col-span-6"
+            className="min-w-0 w-full lg:col-span-6"
           >
-            <span className="inline-flex items-center gap-2 rounded-full border border-coral-200 bg-coral-50 px-3.5 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-coral-700 dark:border-coral/30 dark:bg-coral/15 dark:text-coral-300">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-coral" />
+            <span className="inline-flex max-w-full flex-wrap items-center gap-2 rounded-full border border-coral-200 bg-coral-50 px-3 py-1 text-[10px] sm:text-xs font-semibold uppercase tracking-[0.12em] sm:tracking-[0.18em] text-coral-700 dark:border-coral/30 dark:bg-coral/15 dark:text-coral-300">
+              <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-coral" />
               Snovasys Challenge &bull; Real-Time Booking Engine
             </span>
 
-            <h1 className="mt-5 font-serif text-4xl font-semibold leading-[1.06] text-moss dark:text-white sm:text-5xl lg:text-6xl">
+            <h1 className="mt-4 sm:mt-5 font-serif text-3xl font-semibold leading-[1.08] text-moss dark:text-white sm:text-5xl lg:text-6xl">
               Find Your Moment.{' '}
               <span className="block text-moss/90 dark:text-stone-200">
                 Reserve Your <span className="italic text-coral">Experience.</span>
               </span>
             </h1>
 
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-stone-600 dark:text-stone-300 sm:text-lg">
+            <p className="mt-4 sm:mt-5 max-w-xl text-sm sm:text-lg leading-relaxed text-stone-600 dark:text-stone-300">
               Discover extraordinary concerts, summits, and workshops by city. Lock seats for 120
               seconds, pay via QR or Card idempotently, and never face overselling.
             </p>
@@ -259,36 +259,36 @@ export const HomePage: React.FC = () => {
               ))}
             </div>
 
-            <div className="mt-7 flex flex-wrap items-center gap-4">
-              <Link to="/events" className="btn-primary px-7 py-3.5 text-sm">
+            <div className="mt-6 sm:mt-7 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 sm:gap-4">
+              <Link to="/events" className="btn-primary w-full sm:w-auto px-6 py-3 sm:px-7 sm:py-3.5 text-sm">
                 Explore All Events
                 <ArrowRight size={16} />
               </Link>
-              <Link to={hostTarget} className="btn-secondary px-7 py-3.5 text-sm">
+              <Link to={hostTarget} className="btn-secondary w-full sm:w-auto px-6 py-3 sm:px-7 sm:py-3.5 text-sm">
                 Host an Event
               </Link>
             </div>
 
-            <div className="mt-9 grid grid-cols-3 gap-4 border-t border-stone-200 pt-6 dark:border-moss-800">
-              <div>
-                <p className="font-sans text-lg font-bold text-moss dark:text-white tabular-nums">
+            <div className="mt-8 sm:mt-9 grid grid-cols-3 gap-3 sm:gap-4 border-t border-stone-200 pt-5 sm:pt-6 dark:border-moss-800">
+              <div className="min-w-0">
+                <p className="font-sans text-base sm:text-lg font-bold text-moss dark:text-white tabular-nums">
                   {liveStats.eventCount > 0 ? liveStats.eventCount : 'Live'}
                 </p>
-                <p className="text-xs text-stone-600 dark:text-stone-400">Published events</p>
+                <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-400">Published events</p>
               </div>
-              <div>
-                <p className="font-sans text-lg font-bold text-moss dark:text-white tabular-nums">
+              <div className="min-w-0">
+                <p className="font-sans text-base sm:text-lg font-bold text-moss dark:text-white tabular-nums">
                   {liveStats.openSeats > 0 ? liveStats.openSeats : '120s'}
                 </p>
-                <p className="text-xs text-stone-600 dark:text-stone-400">
+                <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-400">
                   {liveStats.openSeats > 0 ? 'Live open seats' : 'Hold lock window'}
                 </p>
               </div>
-              <div>
-                <p className="font-sans text-lg font-bold text-moss dark:text-white tabular-nums">
+              <div className="min-w-0">
+                <p className="font-sans text-base sm:text-lg font-bold text-moss dark:text-white tabular-nums">
                   0%
                 </p>
-                <p className="text-xs text-stone-600 dark:text-stone-400">Oversell tolerance</p>
+                <p className="text-[11px] sm:text-xs text-stone-600 dark:text-stone-400">Oversell tolerance</p>
               </div>
             </div>
           </motion.div>
@@ -297,9 +297,9 @@ export const HomePage: React.FC = () => {
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.7, delay: 0.1 }}
-            className="lg:col-span-6"
+            className="min-w-0 w-full lg:col-span-6"
           >
-            <div className="relative rounded-3xl border border-stone-200 bg-white p-2.5 shadow-card-hover dark:border-moss-700 dark:bg-moss-950">
+            <div className="relative w-full max-w-full overflow-hidden rounded-3xl border border-stone-200 bg-white p-2 sm:p-2.5 shadow-card-hover dark:border-moss-700 dark:bg-moss-950">
               <EventArenaScene
                 mode="hero"
                 eventTitle={heroShowcaseEvent?.title || 'SEATURA Live Auditorium Hall'}

@@ -434,16 +434,16 @@ export const CinemaHall3DExperience: React.FC<{
           </div>
         ) : (
           <div
-            className="mt-4 flex w-full max-w-[460px] flex-col items-center gap-1.5 px-2"
-            style={{ transform: 'rotateX(24deg)' }}
+            className="mt-4 flex w-full max-w-full flex-col items-center gap-1 overflow-x-auto px-1 sm:gap-1.5 sm:px-2"
+            style={{ transform: 'rotateX(22deg)' }}
           >
             {rowsByLabel.map(([rowLabel, rowSeats], rIdx) => (
               <div
                 key={rowLabel}
-                className="flex items-center justify-center gap-1"
-                style={{ transform: `scale(${0.86 + rIdx * 0.03})` }}
+                className="flex shrink-0 items-center justify-center gap-0.5 sm:gap-1"
+                style={{ transform: `scale(${0.86 + rIdx * 0.028})` }}
               >
-                <span className="w-4 text-right font-mono text-[9px] text-stone-500">
+                <span className="w-3 sm:w-4 text-right font-mono text-[8px] sm:text-[9px] text-stone-500">
                   {rowLabel}
                 </span>
                 {rowSeats.map((s, idx) => {
@@ -459,7 +459,7 @@ export const CinemaHall3DExperience: React.FC<{
                           : 'bg-stone-800/80 border-stone-700 text-stone-600';
                   return (
                     <React.Fragment key={s.seatId}>
-                      {idx === 7 && <span className="w-2" />}
+                      {idx === 7 && <span className="w-1 sm:w-2" />}
                       <button
                         type="button"
                         disabled={!interactive && mode === 'detail'}
@@ -468,7 +468,7 @@ export const CinemaHall3DExperience: React.FC<{
                           onFocusSeatId(s.seatId);
                         }}
                         title={`${s.seatId} • ${s.status}`}
-                        className={`h-4 w-4 rounded-t-md border text-[7px] font-bold transition ${bg} ${
+                        className={`h-3.5 w-3.5 sm:h-4 sm:w-4 rounded-t-sm sm:rounded-t-md border text-[6px] sm:text-[7px] font-bold transition ${bg} ${
                           canPick ? 'cursor-pointer' : 'cursor-default'
                         }`}
                       >

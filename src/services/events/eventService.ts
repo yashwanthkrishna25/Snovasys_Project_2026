@@ -9,6 +9,8 @@ import {
 import { callCloudFunction, firestoreDb } from '@/services/firebase/config';
 import type { EventCategory, EventStatus, SeaturaEvent } from '@/types/domain';
 
+let starterCatalogChecked = false;
+
 export function subscribePublishedEvents(
   onData: (events: SeaturaEvent[]) => void,
   onError?: (err: Error) => void
@@ -29,10 +31,21 @@ export function subscribePublishedEvents(
       const items = snapshot.docs
         .map((d) => d.data() as SeaturaEvent)
         .sort((a, b) => a.eventDate.localeCompare(b.eventDate));
+
+      if (items.length === 0 && !starterCatalogChecked) {
+        starterCatalogChecked = true;
+        callCloudFunction('ensureStarterCatalog').catch(() => undefined);
+      }
+
       onData(items);
     },
-    (err) => {
-      onError?.(err);
+    async (err) => {
+      try {
+        const fallback = await listEventsApi();
+        onData(fallback);
+      } catch {
+        onError?.(err);
+      }
     }
   );
 }

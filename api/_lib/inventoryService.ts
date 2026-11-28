@@ -194,35 +194,38 @@ export async function expireStaleHoldsBatch(
 
   while (scannedCount < maxToProcess) {
     const now = Date.now();
-    let query = adminDb
-      .collection('holds')
-      .where('status', '==', 'active')
-      .where('expiresAt', '<=', now)
-      .orderBy('expiresAt', 'asc')
-      .limit(Math.min(EXPIRY_BATCH_SIZE, maxToProcess - scannedCount));
+    const snap = eventId
+      ? await adminDb
+          .collection('holds')
+          .where('eventId', '==', eventId)
+          .limit(300)
+          .get()
+      : await adminDb
+          .collection('holds')
+          .where('status', '==', 'active')
+          .limit(300)
+          .get();
 
-    if (eventId) {
-      query = adminDb
-        .collection('holds')
-        .where('eventId', '==', eventId)
-        .where('status', '==', 'active')
-        .where('expiresAt', '<=', now)
-        .orderBy('expiresAt', 'asc')
-        .limit(Math.min(EXPIRY_BATCH_SIZE, maxToProcess - scannedCount));
-    }
-
-    const snap = await query.get();
     if (snap.empty) break;
 
-    scannedCount += snap.size;
-    for (const docSnap of snap.docs) {
+    const expiredDocs = snap.docs
+      .filter((d) => {
+        const h = d.data();
+        return h.status === 'active' && Number(h.expiresAt) <= now;
+      })
+      .slice(0, Math.min(EXPIRY_BATCH_SIZE, maxToProcess - scannedCount));
+
+    if (expiredDocs.length === 0) break;
+
+    scannedCount += expiredDocs.length;
+    for (const docSnap of expiredDocs) {
       const released = await expireSingleHoldTx(docSnap.id);
       if (released) {
         expiredCount += 1;
       }
     }
 
-    if (snap.size < EXPIRY_BATCH_SIZE) break;
+    if (expiredDocs.length < EXPIRY_BATCH_SIZE) break;
   }
 
   return { scannedCount, expiredCount };

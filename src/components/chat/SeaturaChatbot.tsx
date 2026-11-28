@@ -245,9 +245,9 @@ export const SeaturaChatbot: React.FC = () => {
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open SEATURA AI assistant"
-          className="group flex items-center gap-2.5 rounded-full bg-moss-950 px-4 py-3 text-xs font-semibold text-white shadow-card-hover ring-1 ring-moss-700 transition-all hover:bg-coral"
+          className="group flex items-center gap-2 rounded-full bg-moss-950 px-3 py-2 text-[11px] sm:gap-2.5 sm:px-4 sm:py-3 sm:text-xs font-semibold text-white shadow-card-hover ring-1 ring-moss-700 transition-all hover:bg-coral"
         >
-          <MessageSquare size={17} className="text-coral group-hover:text-white" />
+          <MessageSquare size={15} className="text-coral group-hover:text-white" />
           <span>SEATURA AI</span>
         </button>
       )}

@@ -127,6 +127,179 @@ const eventPayloadSchema = z.object({
   status: z.enum(['draft', 'published', 'closed']).optional().default('published'),
 });
 
+const STARTER_CATALOG_EVENTS = [
+  {
+    eventId: 'hyderabad-indie-symphony',
+    title: 'Hyderabad Indie Symphony Night',
+    category: 'Music',
+    coverImage: 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=1400&q=85',
+    description: 'An intimate evening at Shilpakala Vedika blending chamber orchestra arrangements with architectural light projection and terraced Dolby acoustics.',
+    venue: 'Shilpakala Vedika',
+    city: 'Hyderabad',
+    country: 'India',
+    eventDate: '2026-12-16',
+    startTime: '19:30',
+    endTime: '22:00',
+    pricePerSeat: 799,
+    currency: 'INR',
+    capacity: 120,
+    highlights: ['Dolby Acoustic Hall', 'First-Person 3D Seat Preview', 'Instant QR Entry'],
+  },
+  {
+    eventId: 'hyderabad-cloud-concurrency-conf',
+    title: 'Hyderabad Distributed Systems & AI Conf',
+    category: 'Conference',
+    coverImage: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1400&q=85',
+    description: 'Full-day engineering summit in HITEC City covering serialized transactions, idempotent APIs, LLM agents, and zero-oversell booking pipelines.',
+    venue: 'HICC Novotel Arena',
+    city: 'Hyderabad',
+    country: 'India',
+    eventDate: '2026-12-21',
+    startTime: '09:30',
+    endTime: '17:30',
+    pricePerSeat: 1299,
+    currency: 'INR',
+    capacity: 120,
+    highlights: ['Main Keynote Stage', 'Certificate & Lunch Included', 'Live Architecture Lab'],
+  },
+  {
+    eventId: 'symphony-under-the-stars',
+    title: 'Symphony Under The Stars',
+    category: 'Music',
+    coverImage: 'https://images.unsplash.com/photo-1501281668745-f7f57925c3b4?auto=format&fit=crop&w=1400&q=85',
+    description: 'Open-air string ensemble performing contemporary orchestral scores under architectural pavilion lighting in Bengaluru.',
+    venue: 'Chowdiah Memorial Hall',
+    city: 'Bengaluru',
+    country: 'India',
+    eventDate: '2026-12-18',
+    startTime: '19:00',
+    endTime: '21:30',
+    pricePerSeat: 999,
+    currency: 'INR',
+    capacity: 112,
+    highlights: ['360 Sound Field', 'Center Tiered Auditorium', 'Valet & Lounge'],
+  },
+  {
+    eventId: 'bengaluru-3d-web-workshop',
+    title: 'Interactive WebGL & Three.js Masterclass',
+    category: 'Workshop',
+    coverImage: 'https://images.unsplash.com/photo-1515187029135-18ee286d815b?auto=format&fit=crop&w=1400&q=85',
+    description: 'Hands-on seat-limited engineering lab building real-time 3D auditorium maps and interactive cinema camera rigs in React.',
+    venue: 'Indiranagar Design Hub',
+    city: 'Bengaluru',
+    country: 'India',
+    eventDate: '2026-12-24',
+    startTime: '10:30',
+    endTime: '16:30',
+    pricePerSeat: 599,
+    currency: 'INR',
+    capacity: 60,
+    highlights: ['Live Code Review', '42 Seat Lab Bowl', 'Starter Templates'],
+  },
+  {
+    eventId: 'mumbai-midnight-jazz',
+    title: 'Mumbai Velvet Jazz & Noir Screening',
+    category: 'Theater',
+    coverImage: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1400&q=85',
+    description: 'Live brass quartet followed by a restored 4K cinema screening inside Mumbai’s art-deco amphitheater.',
+    venue: 'Royal Opera House',
+    city: 'Mumbai',
+    country: 'India',
+    eventDate: '2026-12-26',
+    startTime: '20:00',
+    endTime: '23:00',
+    pricePerSeat: 1499,
+    currency: 'INR',
+    capacity: 98,
+    highlights: ['Heritage Balcony', 'Live Quartet Set', '4K Projection'],
+  },
+  {
+    eventId: 'pune-editorial-ui-workshop',
+    title: 'Editorial UI & Motion Architecture Workshop',
+    category: 'Workshop',
+    coverImage: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1400&q=85',
+    description: 'Compact design-engineering sprint covering editorial typography, accessible dark themes, and high-trust checkout UX.',
+    venue: 'Koregaon Park Studio',
+    city: 'Pune',
+    country: 'India',
+    eventDate: '2026-12-29',
+    startTime: '11:00',
+    endTime: '16:00',
+    pricePerSeat: 499,
+    currency: 'INR',
+    capacity: 42,
+    highlights: ['Small Cohort (42 Seats)', 'Live Figma-to-Code Critique'],
+  },
+  {
+    eventId: 'delhi-grand-orchestra-gala',
+    title: 'New Delhi Winter Cultural Gala',
+    category: 'Theater',
+    coverImage: 'https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?auto=format&fit=crop&w=1400&q=85',
+    description: 'Grand symphonic theater showcase bringing together classical instrumentation, spotlight choreography, and tiered auditorium seating.',
+    venue: 'Siri Fort Auditorium',
+    city: 'Delhi',
+    country: 'India',
+    eventDate: '2027-01-04',
+    startTime: '18:30',
+    endTime: '21:15',
+    pricePerSeat: 899,
+    currency: 'INR',
+    capacity: 112,
+    highlights: ['Grand Main Bowl', 'VIP Acoustic Tier', 'QR Pass Fast Track'],
+  },
+  {
+    eventId: 'hyderabad-express-charter',
+    title: 'Hyderabad → Hampi Heritage Express Coach',
+    category: 'Transit',
+    coverImage: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1400&q=85',
+    description: 'Weekend executive recliner charter from Jubilee Hills to Hampi heritage ruins with guaranteed numbered window and aisle seat locks.',
+    venue: 'Jubilee Hills Terminal',
+    city: 'Hyderabad',
+    country: 'India',
+    eventDate: '2027-01-09',
+    startTime: '06:30',
+    endTime: '13:30',
+    pricePerSeat: 650,
+    currency: 'INR',
+    capacity: 42,
+    highlights: ['Executive Recliner Seats', 'Live GPS Manifest', 'Coffee Service'],
+  },
+];
+
+async function ensureStarterCatalogOnce(): Promise<number> {
+  const existingSnap = await adminDb.collection('events').limit(1).get();
+  if (!existingSnap.empty) return 0;
+
+  const markerRef = adminDb.collection('system').doc('starterCatalog');
+  const markerSnap = await markerRef.get();
+  if (markerSnap.exists) return 0;
+
+  const now = Date.now();
+  const batch = adminDb.batch();
+  for (const item of STARTER_CATALOG_EVENTS) {
+    const ref = adminDb.collection('events').doc(item.eventId);
+    batch.set(ref, {
+      ...item,
+      slug: item.eventId,
+      gallery: [item.coverImage],
+      organizerId: 'starter-studio',
+      organizerName: 'SEATURA Curated Productions',
+      activeHeldSeats: 0,
+      confirmedSeats: 0,
+      availableSeats: item.capacity,
+      heldSeatIds: [],
+      confirmedSeatIds: [],
+      bookingClosesAt: null,
+      status: 'published',
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  batch.set(markerRef, { seededAt: now, count: STARTER_CATALOG_EVENTS.length });
+  await batch.commit();
+  return STARTER_CATALOG_EVENTS.length;
+}
+
 async function runGroqAssistant(params: {
   message: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -138,14 +311,16 @@ async function runGroqAssistant(params: {
   model: string;
   suggestedActions: Array<{ label: string; to: string }>;
 }> {
-  // Fetch live safe published events summary so assistant gives grounded answers
+  // Fetch live safe published events summary without requiring composite index
   const eventsSnap = await adminDb
     .collection('events')
     .where('status', '==', 'published')
-    .orderBy('eventDate', 'asc')
-    .limit(15)
+    .limit(20)
     .get();
-  const eventsList = eventsSnap.docs.map((d) => {
+  const sortedDocs = [...eventsSnap.docs].sort((a, b) =>
+    String(a.data().eventDate ?? '').localeCompare(String(b.data().eventDate ?? ''))
+  );
+  const eventsList = sortedDocs.map((d) => {
     const e = d.data();
     return `${String(e.title)} | ${String(e.category)} | ${String(e.city)}, ${String(
       e.venue
@@ -737,14 +912,23 @@ export async function dispatchRpc(
       return { event: updated };
     }
 
+    case 'ensureStarterCatalog': {
+      const seeded = await ensureStarterCatalogOnce();
+      return { seeded };
+    }
+
     case 'listEvents': {
+      await ensureStarterCatalogOnce();
       const category = typeof data.category === 'string' ? data.category : undefined;
-      let query = adminDb.collection('events').where('status', '==', 'published');
+      let query = adminDb.collection('events').where('status', 'in', ['published', 'closed']);
       if (category && category !== 'All') {
         query = query.where('category', '==', category);
       }
-      const snap = await query.orderBy('eventDate', 'asc').limit(100).get();
-      return { events: snap.docs.map((d) => d.data()) };
+      const snap = await query.limit(100).get();
+      const events = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => String(a.eventDate ?? '').localeCompare(String(b.eventDate ?? '')));
+      return { events };
     }
 
     case 'getEventDetails': {
@@ -876,10 +1060,12 @@ export async function dispatchRpc(
       const snap = await adminDb
         .collection('bookings')
         .where('userId', '==', ctx.uid)
-        .orderBy('createdAt', 'desc')
         .limit(100)
         .get();
-      return { bookings: snap.docs.map((d) => d.data()) };
+      const bookings = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+      return { bookings };
     }
 
     case 'getMyPayments': {
@@ -887,10 +1073,12 @@ export async function dispatchRpc(
       const snap = await adminDb
         .collection('payments')
         .where('userId', '==', ctx.uid)
-        .orderBy('createdAt', 'desc')
         .limit(100)
         .get();
-      return { payments: snap.docs.map((d) => d.data()) };
+      const payments = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+      return { payments };
     }
 
     case 'getMyHolds': {
@@ -898,7 +1086,6 @@ export async function dispatchRpc(
       const snap = await adminDb
         .collection('holds')
         .where('userId', '==', ctx.uid)
-        .orderBy('createdAt', 'desc')
         .limit(100)
         .get();
       const staleEventIds = new Set<string>();
@@ -914,12 +1101,17 @@ export async function dispatchRpc(
         const refreshed = await adminDb
           .collection('holds')
           .where('userId', '==', ctx.uid)
-          .orderBy('createdAt', 'desc')
           .limit(100)
           .get();
-        return { holds: refreshed.docs.map((d) => d.data()), serverTime: Date.now() };
+        const holds = refreshed.docs
+          .map((d) => d.data())
+          .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+        return { holds, serverTime: Date.now() };
       }
-      return { holds: snap.docs.map((d) => d.data()), serverTime: Date.now() };
+      const holds = snap.docs
+        .map((d) => d.data())
+        .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
+      return { holds, serverTime: Date.now() };
     }
 
     case 'expireStaleHolds': {
@@ -1054,9 +1246,10 @@ export async function dispatchRpc(
       const eventsSnap = await adminDb
         .collection('events')
         .where('organizerId', '==', ctx.uid)
-        .orderBy('createdAt', 'desc')
         .get();
-      const events = eventsSnap.docs.map((d) => d.data());
+      const events = eventsSnap.docs
+        .map((d) => d.data())
+        .sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0));
       const eventIds = events.map((e) => String(e.eventId));
 
       let bookings: Array<Record<string, unknown>> = [];
