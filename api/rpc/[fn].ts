@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ApiError } from '../_lib/errors';
-import { dispatchRpc } from '../_lib/rpcDispatcher';
+import { ApiError } from '../_lib/errors.js';
+import { dispatchRpc } from '../_lib/rpcDispatcher.js';
 
 interface VercelRequest extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;

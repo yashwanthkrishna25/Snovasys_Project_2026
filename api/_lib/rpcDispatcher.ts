@@ -1,7 +1,7 @@
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { z } from 'zod';
-import { fail } from './errors';
-import { adminAuth, adminDb } from './firebaseAdmin';
+import { fail } from './errors.js';
+import { adminAuth, adminDb } from './firebaseAdmin.js';
 import {
   assertInventoryInvariant,
   cancelBookingTx,
@@ -16,7 +16,7 @@ import {
   runSerializableTransaction,
   writeAuditLog,
   type UserRole,
-} from './inventoryService';
+} from './inventoryService.js';
 
 export interface AuthContext {
   uid: string;
@@ -148,7 +148,7 @@ const STARTER_CATALOG_EVENTS = [
   {
     eventId: 'hyderabad-cloud-concurrency-conf',
     title: 'Hyderabad Distributed Systems & AI Conf',
-    category: 'Conference',
+    category: 'Technology',
     coverImage: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=1400&q=85',
     description: 'Full-day engineering summit in HITEC City covering serialized transactions, idempotent APIs, LLM agents, and zero-oversell booking pipelines.',
     venue: 'HICC Novotel Arena',
@@ -182,7 +182,7 @@ const STARTER_CATALOG_EVENTS = [
   {
     eventId: 'bengaluru-3d-web-workshop',
     title: 'Interactive WebGL & Three.js Masterclass',
-    category: 'Workshop',
+    category: 'Workshops',
     coverImage: 'https://images.unsplash.com/photo-1515187029135-18ee286d815b?auto=format&fit=crop&w=1400&q=85',
     description: 'Hands-on seat-limited engineering lab building real-time 3D auditorium maps and interactive cinema camera rigs in React.',
     venue: 'Indiranagar Design Hub',
@@ -199,7 +199,7 @@ const STARTER_CATALOG_EVENTS = [
   {
     eventId: 'mumbai-midnight-jazz',
     title: 'Mumbai Velvet Jazz & Noir Screening',
-    category: 'Theater',
+    category: 'Entertainment',
     coverImage: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1400&q=85',
     description: 'Live brass quartet followed by a restored 4K cinema screening inside Mumbai’s art-deco amphitheater.',
     venue: 'Royal Opera House',
@@ -216,7 +216,7 @@ const STARTER_CATALOG_EVENTS = [
   {
     eventId: 'pune-editorial-ui-workshop',
     title: 'Editorial UI & Motion Architecture Workshop',
-    category: 'Workshop',
+    category: 'Workshops',
     coverImage: 'https://images.unsplash.com/photo-1552664730-d307ca884978?auto=format&fit=crop&w=1400&q=85',
     description: 'Compact design-engineering sprint covering editorial typography, accessible dark themes, and high-trust checkout UX.',
     venue: 'Koregaon Park Studio',
@@ -233,7 +233,7 @@ const STARTER_CATALOG_EVENTS = [
   {
     eventId: 'delhi-grand-orchestra-gala',
     title: 'New Delhi Winter Cultural Gala',
-    category: 'Theater',
+    category: 'Art and Culture',
     coverImage: 'https://images.unsplash.com/photo-1507676184212-d03ab07a01bf?auto=format&fit=crop&w=1400&q=85',
     description: 'Grand symphonic theater showcase bringing together classical instrumentation, spotlight choreography, and tiered auditorium seating.',
     venue: 'Siri Fort Auditorium',
@@ -249,20 +249,20 @@ const STARTER_CATALOG_EVENTS = [
   },
   {
     eventId: 'hyderabad-express-charter',
-    title: 'Hyderabad → Hampi Heritage Express Coach',
-    category: 'Transit',
+    title: 'Hyderabad Business Leaders Summit',
+    category: 'Business',
     coverImage: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1400&q=85',
-    description: 'Weekend executive recliner charter from Jubilee Hills to Hampi heritage ruins with guaranteed numbered window and aisle seat locks.',
-    venue: 'Jubilee Hills Terminal',
+    description: 'Executive founder & leadership forum at Jubilee Hills featuring interactive seat selection, live Q&A, and instant QR entry.',
+    venue: 'Jubilee Hills Convention Hall',
     city: 'Hyderabad',
     country: 'India',
     eventDate: '2027-01-09',
-    startTime: '06:30',
-    endTime: '13:30',
+    startTime: '09:30',
+    endTime: '16:30',
     pricePerSeat: 650,
     currency: 'INR',
-    capacity: 42,
-    highlights: ['Executive Recliner Seats', 'Live GPS Manifest', 'Coffee Service'],
+    capacity: 60,
+    highlights: ['Executive Tier Seating', 'Networking Lounge', 'QR Entry Pass'],
   },
 ];
 
@@ -311,6 +311,7 @@ async function runGroqAssistant(params: {
   model: string;
   suggestedActions: Array<{ label: string; to: string }>;
 }> {
+  await ensureStarterCatalogOnce();
   // Fetch live safe published events summary without requiring composite index
   const eventsSnap = await adminDb
     .collection('events')
@@ -1380,7 +1381,12 @@ export async function dispatchRpc(
         })
         .safeParse(data);
       if (!parsed.success) fail('invalid-argument', 'Invalid notification payload.');
-      await createUserNotification(parsed.data);
+      await createUserNotification({
+        userId: parsed.data.userId,
+        title: parsed.data.title,
+        message: parsed.data.message,
+        type: parsed.data.type ?? 'info',
+      });
       return { ok: true };
     }
 
@@ -1433,7 +1439,10 @@ export async function dispatchRpc(
 
       return runGroqAssistant({
         message: parsed.data.message,
-        history: parsed.data.history,
+        history: (parsed.data.history ?? []).map((h) => ({
+          role: h.role ?? 'user',
+          content: h.content ?? '',
+        })),
         roleLabel,
         uid,
         currentPath: parsed.data.currentPath,

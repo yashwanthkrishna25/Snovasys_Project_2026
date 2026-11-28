@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { expireStaleHoldsBatch } from '../_lib/inventoryService';
+import { expireStaleHoldsBatch } from '../_lib/inventoryService.js';
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const secret = process.env.CRON_SECRET;

@@ -241,6 +241,24 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Replaced composite-indexed queries with equality/in queries sorted safely in memory and verified production TypeScript build + Vitest unit suite.
 - **How the correction was tested:**
   - Verified full TypeScript + Vite build (`npm run build`), `npm run lint`, and `npm run test:unit` before pushing to GitHub `main`.
+- **Commit reference:** `2532dd6` (`fix: mobile layout alignment, unified role menus, index-free queries & auto-seeded starter events`)
+
+---
+
+## Entry 14 — Fix Vercel Serverless ESM Module Resolution (`FUNCTION_INVOCATION_FAILED` / HTTP 500)
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Fix Vercel live backend `Request failed (500)` (`FUNCTION_INVOCATION_FAILED`) affecting account registration, event seeding, and SEATURA AI chatbot.
+- **What the AI generated:**
+  - Explicit `.js` relative ESM import extensions across `api/rpc/[fn].ts`, `api/cron/expire-holds.ts`, `api/_lib/inventoryService.ts`, and `api/_lib/rpcDispatcher.ts` required under root `"type": "module"`, named `node:crypto` imports, `api/tsconfig.json` (`NodeNext`), and defensive `FIREBASE_SERVICE_ACCOUNT_JSON` parsing in `api/_lib/firebaseAdmin.ts`.
+  - Updated starter catalog categories to match `EVENT_CATEGORIES` strictly and ensured `runGroqAssistant` triggers `ensureStarterCatalogOnce()` if events are empty.
+- **What was wrong or incomplete:**
+  - Extensionless relative imports inside `api/` resolved under bundler locally but failed at runtime in Vercel's native Node ESM loader (`ERR_MODULE_NOT_FOUND`).
+- **What was changed manually:**
+  - Verified `npx tsc -p api/tsconfig.json --noEmit`, `npm run build`, and `npm run test:unit` all pass with exit code `0`.
+- **How the correction was tested:**
+  - Ran `NodeNext` TypeScript type-check across all `api/**/*.ts` serverless handlers plus frontend build and Vitest unit tests.
 - **Commit reference:** Pending commit on `main`.
 
 

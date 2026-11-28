@@ -7,13 +7,22 @@ function initAdminApp() {
     return getApp();
   }
 
-  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
   if (rawJson) {
-    const parsed = JSON.parse(rawJson) as ServiceAccount & { private_key?: string };
-    if (parsed.private_key) {
-      parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+    try {
+      const normalized =
+        (rawJson.startsWith("'") && rawJson.endsWith("'")) ||
+        (rawJson.startsWith('"') && rawJson.endsWith('"') && !rawJson.startsWith('{"'))
+          ? rawJson.slice(1, -1)
+          : rawJson;
+      const parsed = JSON.parse(normalized) as ServiceAccount & { private_key?: string };
+      if (parsed.private_key) {
+        parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+      }
+      return initializeApp({ credential: cert(parsed) });
+    } catch (err) {
+      console.error('[firebaseAdmin] Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err);
     }
-    return initializeApp({ credential: cert(parsed) });
   }
 
   const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;

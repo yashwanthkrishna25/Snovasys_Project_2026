@@ -1,6 +1,6 @@
-import crypto from 'node:crypto';
-import { ApiError, fail, isContentionError } from './errors';
-import { adminDb } from './firebaseAdmin';
+import { createHash, randomBytes } from 'node:crypto';
+import { ApiError, fail, isContentionError } from './errors.js';
+import { adminDb } from './firebaseAdmin.js';
 
 export const HOLD_TTL_MS = 120_000;
 export const MAX_SEATS_PER_HOLD = 500;
@@ -21,7 +21,7 @@ export const EVENT_CATEGORIES = [
 ] as const;
 
 export function sha256Hex(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+  return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
 export function deriveIdempotencyDocId(userId: string, keyHash: string): string {
@@ -33,13 +33,13 @@ export function buildRequestFingerprint(holdId: string, userId: string): string 
 }
 
 export function generateBookingReference(): string {
-  const random = crypto.randomBytes(3).toString('hex').toUpperCase();
+  const random = randomBytes(3).toString('hex').toUpperCase();
   const timePart = Date.now().toString(36).slice(-4).toUpperCase();
   return `SEA-${timePart}-${random}`;
 }
 
 export function generateTransactionRef(): string {
-  const random = crypto.randomBytes(4).toString('hex').toUpperCase();
+  const random = randomBytes(4).toString('hex').toUpperCase();
   return `TXN-${Date.now().toString(36).toUpperCase()}-${random}`;
 }
 
