@@ -218,7 +218,7 @@ export const UserDashboardPage: React.FC = () => {
       {/* Live 3D Auditorium Hall & First-Person Seat View (Attendee Login) */}
       {inspectorEvent && (
         <section className="mt-6 grid gap-5 lg:grid-cols-12">
-          <div className="card-editorial flex flex-col justify-between p-5 sm:p-6 lg:col-span-5">
+          <div className="card-editorial min-w-0 w-full flex flex-col justify-between p-4 sm:p-6 lg:col-span-5">
             <div>
               <span className="text-[10px] font-semibold uppercase tracking-wider text-coral">
                 Interactive Hall Explorer
@@ -297,7 +297,7 @@ export const UserDashboardPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="card-editorial p-3.5 sm:p-4 lg:col-span-7">
+          <div className="card-editorial min-w-0 w-full overflow-hidden p-3 sm:p-4 lg:col-span-7">
             <EventArenaScene
               mode="detail"
               eventTitle={inspectorEvent.title}

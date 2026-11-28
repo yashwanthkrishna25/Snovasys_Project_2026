@@ -208,9 +208,9 @@ export const EventDetailPage: React.FC = () => {
       </div>
 
       {/* Main Content Grid */}
-      <div className="mt-10 grid gap-8 lg:grid-cols-12">
-        <div className="space-y-8 lg:col-span-7">
-          <section className="card-editorial p-6 sm:p-8">
+      <div className="mt-8 sm:mt-10 grid gap-6 sm:gap-8 lg:grid-cols-12">
+        <div className="min-w-0 w-full space-y-6 sm:space-y-8 lg:col-span-7">
+          <section className="card-editorial p-4 sm:p-8 min-w-0">
             <h2 className="font-serif text-2xl font-semibold text-moss">About This Event</h2>
             <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-stone-600">
               {event.description}
@@ -254,18 +254,18 @@ export const EventDetailPage: React.FC = () => {
                 confirmedSeatIds={event.confirmedSeatIds ?? []}
                 selectedSeats={selectedSeats}
                 interactive={!bookingClosed && availableSeats > 0}
-                defaultView="3d"
+                defaultView="2d"
                 onToggleSeat={handleToggleSeat}
                 onQuickPickBest={handleAutoPickSeats}
-                className="h-[390px] w-full sm:h-[460px]"
+                className="h-[360px] w-full sm:h-[460px]"
               />
             </div>
           </section>
         </div>
 
         {/* Sticky Reservation Panel */}
-        <aside className="lg:col-span-5">
-          <div className="card-editorial sticky top-24 p-6 sm:p-8">
+        <aside className="min-w-0 w-full lg:col-span-5">
+          <div className="card-editorial sticky top-24 p-5 sm:p-8 min-w-0">
             <div className="flex items-center justify-between border-b border-stone-200 pb-5">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-stone-500">
@@ -283,7 +283,7 @@ export const EventDetailPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-4 gap-2 rounded-2xl bg-stone-50 p-3 text-center tabular-nums">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl bg-stone-50 p-3 text-center tabular-nums">
               <div>
                 <p className="text-[11px] text-stone-500">Per Seat</p>
                 <p className="text-sm font-semibold text-moss">

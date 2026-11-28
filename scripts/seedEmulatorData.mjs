@@ -65,6 +65,7 @@ const adminUser = await ensureAccount(
   'admin',
   'Hyderabad'
 );
+await ensureAccount('yash@seatura.admin', 'yash@1234', 'Yash', 'admin', 'Hyderabad');
 const organizerUser = await ensureAccount(
   'organizer@seatura.demo',
   'OrgPass123!',

@@ -73,6 +73,10 @@ export async function registerWithEmail(params: {
   requestedRole?: 'user' | 'organizer';
 }): Promise<UserProfile> {
   const auth = requireFirebaseAuth();
+  const targetRole = params.requestedRole === 'organizer' ? 'organizer' : 'user';
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.setItem('seatura_pending_role', targetRole);
+  }
   const cred = await createUserWithEmailAndPassword(auth, params.email, params.password);
   await updateProfile(cred.user, { displayName: params.displayName });
 
@@ -85,8 +89,12 @@ export async function registerWithEmail(params: {
   >('registerUserProfile', {
     displayName: params.displayName,
     photoURL: cred.user.photoURL,
-    requestedRole: params.requestedRole ?? 'user',
+    requestedRole: targetRole,
   });
+
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem('seatura_pending_role');
+  }
 
   // Refresh ID token so custom claims are reflected immediately
   await cred.user.getIdToken(true);
@@ -103,6 +111,9 @@ export async function loginWithGoogle(
   requestedRole: 'user' | 'organizer' = 'user'
 ): Promise<UserProfile> {
   const auth = requireFirebaseAuth();
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.setItem('seatura_pending_role', requestedRole);
+  }
   const provider = new GoogleAuthProvider();
   // Always display the Google account chooser so users can pick/switch accounts
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -115,6 +126,9 @@ export async function loginWithGoogle(
     photoURL: cred.user.photoURL,
     requestedRole,
   });
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem('seatura_pending_role');
+  }
   await cred.user.getIdToken(true);
   return profile;
 }

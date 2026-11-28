@@ -625,25 +625,25 @@ export const InteractiveSeatMap2D: React.FC<{
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto py-1">
+      <div className="flex-1 w-full max-w-full overflow-x-auto py-1">
         <div
-          className="mx-auto flex w-fit flex-col items-center gap-1.5 transition-transform origin-top"
+          className="mx-auto flex w-fit flex-col items-center gap-1 sm:gap-1.5 transition-transform origin-top"
           style={{ transform: `scale(${zoom})` }}
         >
           {rows.map(([rowLabel, rowSeats], rowIdx) => (
             <React.Fragment key={rowLabel}>
               {rowIdx === splitIndex && rowIdx > 0 && (
-                <div className="my-1.5 flex w-full items-center gap-2 text-[9px] uppercase tracking-[0.24em] text-stone-500">
+                <div className="my-1.5 flex w-full items-center gap-2 text-[9px] uppercase tracking-[0.2em] sm:tracking-[0.24em] text-stone-500">
                   <div className="h-px flex-1 bg-moss-800" />
-                  <span>Prime Tiered Seating</span>
+                  <span className="shrink-0">Prime Tiered Seating</span>
                   <div className="h-px flex-1 bg-moss-800" />
                 </div>
               )}
-              <div className="flex items-center gap-1">
-                <span className="w-4 text-right font-mono text-[10px] font-semibold text-stone-500">
+              <div className="flex items-center gap-0.5 sm:gap-1">
+                <span className="w-3.5 sm:w-4 text-right font-mono text-[9px] sm:text-[10px] font-semibold text-stone-500">
                   {rowLabel}
                 </span>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5 sm:gap-1">
                   {rowSeats.map((seat, colIdx) => {
                     const canPick =
                       interactive && (seat.status === 'available' || seat.status === 'selected');
@@ -657,7 +657,7 @@ export const InteractiveSeatMap2D: React.FC<{
                             : 'border-moss-700/70 bg-moss-800/60 text-stone-500';
                     return (
                       <React.Fragment key={seat.seatId}>
-                        {colIdx === 7 && <span className="w-2.5 sm:w-4" />}
+                        {colIdx === 7 && <span className="w-1.5 sm:w-4" />}
                         <button
                           type="button"
                           disabled={!canPick}
@@ -665,7 +665,7 @@ export const InteractiveSeatMap2D: React.FC<{
                           onFocus={() => onHoverSeat(seat)}
                           onClick={() => canPick && onToggleSeat?.(seat.seatId)}
                           title={`${seat.seatId} • ${seat.status}`}
-                          className={`flex h-6 w-6 items-center justify-center rounded-md border text-[10px] font-semibold transition sm:h-7 sm:w-7 ${tileStyle} ${
+                          className={`flex h-4 w-4 items-center justify-center rounded border text-[8px] font-semibold transition sm:h-7 sm:w-7 sm:rounded-md sm:text-[10px] ${tileStyle} ${
                             canPick ? 'cursor-pointer' : 'cursor-not-allowed'
                           }`}
                         >
@@ -801,7 +801,7 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
   const show3D = viewMode === '3d';
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 w-full space-y-3">
       {(interactive || mode === 'detail') && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-full border border-stone-200 bg-stone-50 p-1 dark:border-moss-700 dark:bg-moss-900">

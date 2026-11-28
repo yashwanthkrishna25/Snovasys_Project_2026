@@ -266,13 +266,72 @@ const STARTER_CATALOG_EVENTS = [
   },
 ];
 
+let starterCatalogChecked = false;
+let adminAccountVerified = false;
+
+async function ensureAdminYashAccount(): Promise<void> {
+  if (adminAccountVerified) return;
+  const adminEmail = 'yash@seatura.admin';
+  const adminPassword = process.env.ADMIN_BOOTSTRAP_PASSWORD || 'yash@1234';
+  try {
+    let userRecord;
+    try {
+      userRecord = await adminAuth.getUserByEmail(adminEmail);
+    } catch {
+      userRecord = await adminAuth.createUser({
+        email: adminEmail,
+        password: adminPassword,
+        displayName: 'Yash',
+        emailVerified: true,
+      });
+    }
+    if (userRecord.customClaims?.role !== 'admin') {
+      await adminAuth.setCustomUserClaims(userRecord.uid, {
+        ...(userRecord.customClaims ?? {}),
+        role: 'admin',
+      });
+    }
+    const now = Date.now();
+    await adminDb
+      .collection('users')
+      .doc(userRecord.uid)
+      .set(
+        {
+          uid: userRecord.uid,
+          displayName: 'Yash',
+          email: adminEmail,
+          photoURL: null,
+          role: 'admin',
+          status: 'active',
+          emailVerified: true,
+          savedEventIds: [],
+          updatedAt: now,
+          createdAt: now,
+        },
+        { merge: true }
+      );
+    adminAccountVerified = true;
+  } catch (err) {
+    console.error('[ensureAdminYashAccount]', err);
+  }
+}
+
 async function ensureStarterCatalogOnce(): Promise<number> {
+  await ensureAdminYashAccount();
+  if (starterCatalogChecked) return 0;
+
   const existingSnap = await adminDb.collection('events').limit(1).get();
-  if (!existingSnap.empty) return 0;
+  if (!existingSnap.empty) {
+    starterCatalogChecked = true;
+    return 0;
+  }
 
   const markerRef = adminDb.collection('system').doc('starterCatalog');
   const markerSnap = await markerRef.get();
-  if (markerSnap.exists) return 0;
+  if (markerSnap.exists) {
+    starterCatalogChecked = true;
+    return 0;
+  }
 
   const now = Date.now();
   const batch = adminDb.batch();
@@ -297,6 +356,7 @@ async function ensureStarterCatalogOnce(): Promise<number> {
   }
   batch.set(markerRef, { seededAt: now, count: STARTER_CATALOG_EVENTS.length });
   await batch.commit();
+  starterCatalogChecked = true;
   return STARTER_CATALOG_EVENTS.length;
 }
 
@@ -414,7 +474,7 @@ async function runGroqAssistant(params: {
     .filter(Boolean)
     .join('\n');
 
-  const apiKey = process.env.GROQ_API_KEY;
+  const apiKey = (process.env.GROQ_API_KEY || process.env.VITE_GROQ_API_KEY || '').trim();
   if (!apiKey) {
     return {
       model: 'local-fallback',
@@ -431,40 +491,91 @@ async function runGroqAssistant(params: {
     { role: 'user', content: params.message },
   ];
 
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      messages,
-      temperature: 0.4,
-      max_tokens: 500,
-    }),
-  });
+  const candidateModels = [
+    'openai/gpt-oss-20b',
+    'qwen/qwen3.8-27b',
+    'llama-3.3-70b-versatile',
+    'llama-3.1-8b-instant',
+    'openai/gpt-oss-120b',
+  ];
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    console.error('[Groq API error]', response.status, errText);
+  async function callGroqModel(modelId: string) {
+    return fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages,
+        temperature: 0.4,
+        max_tokens: 1200,
+      }),
+    });
+  }
+
+  let response: Response | null = null;
+  let lastStatus = 500;
+  for (const modelId of candidateModels) {
+    const attempt = await callGroqModel(modelId);
+    if (attempt.ok) {
+      response = attempt;
+      break;
+    }
+    lastStatus = attempt.status;
+    if (attempt.status !== 404 && attempt.status !== 400) break;
+  }
+
+  // Final dynamic discovery fallback against /openai/v1/models
+  if (!response) {
+    try {
+      const mRes = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (mRes.ok) {
+        const mData = (await mRes.json()) as { data?: Array<{ id?: string }> };
+        const dynamicModel = (mData.data || [])
+          .map((d) => String(d.id || ''))
+          .find(
+            (id) =>
+              id &&
+              !id.includes('whisper') &&
+              !id.includes('orpheus') &&
+              !id.includes('prompt-guard') &&
+              !id.includes('safeguard')
+          );
+        if (dynamicModel) {
+          const retry = await callGroqModel(dynamicModel);
+          if (retry.ok) response = retry;
+          else lastStatus = retry.status;
+        }
+      }
+    } catch {
+      // Fall through cleanly
+    }
+  }
+
+  if (!response) {
     return {
       model: 'fallback',
       suggestedActions: dedupedActions,
-      reply: `I could not reach Groq right now (${response.status}), but ${eventsList.length} published event(s) are live right now. Use the quick links below to jump directly where you need!`,
+      reply: `Groq assistant is temporarily busy (${lastStatus}), but ${eventsList.length} live event(s) are available right now! Use the quick links below to browse Hyderabad events, holds, or bookings.`,
     };
   }
 
   const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: string; reasoning?: string } }>;
     model?: string;
   };
+  const replyText =
+    payload.choices?.[0]?.message?.content?.trim() ||
+    payload.choices?.[0]?.message?.reasoning?.trim() ||
+    'How can I help with your SEATURA reservations today?';
   return {
-    model: payload.model || 'llama-3.3-70b-versatile',
+    model: payload.model || 'openai/gpt-oss-20b',
     suggestedActions: dedupedActions,
-    reply:
-      payload.choices?.[0]?.message?.content?.trim() ||
-      'How can I help with your SEATURA reservations today?',
+    reply: replyText,
   };
 }
 
@@ -495,7 +606,27 @@ export async function dispatchRpc(
       const userRef = adminDb.collection('users').doc(uid);
       const existing = await userRef.get();
       if (existing.exists) {
-        return { profile: existing.data() };
+        const existingData = existing.data()!;
+        const recentlyCreated = Date.now() - Number(existingData.createdAt ?? 0) < 120_000;
+        if (
+          parsed.data.requestedRole === 'organizer' &&
+          existingData.role === 'user' &&
+          recentlyCreated
+        ) {
+          const userRec = await adminAuth.getUser(uid);
+          await adminAuth.setCustomUserClaims(uid, {
+            ...(userRec.customClaims ?? {}),
+            role: 'organizer',
+          });
+          await userRef.update({
+            role: 'organizer',
+            displayName: parsed.data.displayName || existingData.displayName,
+            updatedAt: Date.now(),
+          });
+          const refreshed = (await userRef.get()).data();
+          return { profile: refreshed };
+        }
+        return { profile: existingData };
       }
 
       const assignedRole: UserRole = parsed.data.requestedRole === 'organizer' ? 'organizer' : 'user';
@@ -911,6 +1042,11 @@ export async function dispatchRpc(
         metadata: { status: nextStatus },
       });
       return { event: updated };
+    }
+
+    case 'ensureAdminAccount': {
+      await ensureAdminYashAccount();
+      return { ok: true };
     }
 
     case 'ensureStarterCatalog': {

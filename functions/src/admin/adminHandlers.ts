@@ -347,33 +347,44 @@ export const chatAssistant = onCall(async (request) => {
       reply: `SEATURA Assistant: ${eventsList.length} published event(s) currently live: ${eventsList.join('; ') || 'none yet'}.`,
     };
   }
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
-      messages: [
-        {
-          role: 'system',
-          content: `You are SEATURA Concierge for role=${roleLabel}. Live events: ${eventsList.join('; ')}`,
-        },
-        { role: 'user', content: message },
-      ],
-      temperature: 0.4,
-      max_tokens: 450,
-    }),
-  });
-  if (!res.ok) {
+  const modelsToTry = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+  let res: Response | null = null;
+  for (const m of modelsToTry) {
+    const attempt = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: m,
+        messages: [
+          {
+            role: 'system',
+            content: `You are SEATURA Concierge for role=${roleLabel}. Live events: ${eventsList.join('; ')}`,
+          },
+          { role: 'user', content: message },
+        ],
+        temperature: 0.4,
+        max_tokens: 1200,
+      }),
+    });
+    if (attempt.ok) {
+      res = attempt;
+      break;
+    }
+  }
+  if (!res) {
     return { model: 'fallback', suggestedActions, reply: `Live events: ${eventsList.join('; ')}` };
   }
   const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: string; reasoning?: string } }>;
     model?: string;
   };
   return {
-    model: data.model || 'llama-3.3-70b-versatile',
+    model: data.model || 'openai/gpt-oss-20b',
     suggestedActions,
-    reply: data.choices?.[0]?.message?.content?.trim() || 'How can I help with SEATURA?',
+    reply:
+      data.choices?.[0]?.message?.content?.trim() ||
+      data.choices?.[0]?.message?.reasoning?.trim() ||
+      'How can I help with SEATURA?',
   };
 });
 

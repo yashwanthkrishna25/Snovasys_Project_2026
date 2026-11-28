@@ -259,6 +259,26 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Verified `npx tsc -p api/tsconfig.json --noEmit`, `npm run build`, and `npm run test:unit` all pass with exit code `0`.
 - **How the correction was tested:**
   - Ran `NodeNext` TypeScript type-check across all `api/**/*.ts` serverless handlers plus frontend build and Vitest unit tests.
+- **Commit reference:** `c61ba09` (`fix: Vercel Node ESM .js imports, NodeNext tsconfig & resilient Firebase Admin init`)
+
+---
+
+## Entry 15 — Groq Chat Model Auto-Fallback, Organizer Signup Race Fix, Admin `Yash` Login & Mobile 2D Seat Alignment
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Fix Groq chatbot `404` error, restore `2D Seat Map` as default on event detail while keeping `3D Hall & Seat POV` switch, fix mobile horizontal clipping across all grids/2D seat maps/dashboards, cache initial event loading for faster page opens, fix Organizer account registration defaulting to `user` role, and set admin username `Yash` (`yash@1234`).
+- **What the AI generated:**
+  - Resilient Groq completion cascade (`openai/gpt-oss-20b`, `qwen/qwen3.8-27b`, `llama-3.3-70b-versatile`, `llama-3.1-8b-instant`, plus `/openai/v1/models` dynamic fallback) and warm catalog cache in `api/_lib/rpcDispatcher.ts` and `functions/src/admin/adminHandlers.ts`.
+  - Organizer registration pending-role synchronization across `authService.ts`, `AuthContext.tsx`, and `registerUserProfile` 120s promotion guard so signing up as Organizer reliably assigns `organizer` custom claims and opens `/organizer/dashboard`.
+  - Admin account bootstrap `ensureAdminYashAccount` (`yash@seatura.admin` / displayName `Yash`) with `Yash` username alias on `LoginPage` (`AuthPages.tsx` + `validation.ts` + `seedEmulatorData.mjs`).
+  - Default `defaultView="2d"` on `EventDetailPage.tsx`, responsive `h-4 w-4` mobile seat tiles inside `InteractiveSeatMap2D` (`EventArenaScene.tsx`), `min-w-0` grid bounds across dashboards, and `sessionStorage` catalog cache in `eventService.ts`.
+- **What was wrong or incomplete:**
+  - Earlier `Groq` calls hardcoded `llama-3.3-70b-versatile`, returning `404` on Groq keys provisioned with `openai/gpt-oss-20b`, and `onAuthStateChanged` inside `AuthContext` created a default `user` doc before `RegisterPage`'s `registerUserProfile('organizer')` completed.
+- **What was changed manually:**
+  - Verified live Groq completion (`HTTP 200`), built `functions/` + checked `api/tsconfig.json`, built frontend, and ran `npm run test:unit`.
+- **How the correction was tested:**
+  - Verified `npx tsc -p api/tsconfig.json --noEmit`, `functions` TypeScript build, frontend production build (`npm run build`), and Vitest unit suite (`npm run test:unit`).
 - **Commit reference:** Pending commit on `main`.
 
 

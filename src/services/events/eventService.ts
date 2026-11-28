@@ -10,11 +10,26 @@ import { callCloudFunction, firestoreDb } from '@/services/firebase/config';
 import type { EventCategory, EventStatus, SeaturaEvent } from '@/types/domain';
 
 let starterCatalogChecked = false;
+const EVENTS_CACHE_KEY = 'seatura_events_cache_v1';
 
 export function subscribePublishedEvents(
   onData: (events: SeaturaEvent[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (typeof window !== 'undefined') {
+    try {
+      const cached = window.sessionStorage.getItem(EVENTS_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached) as SeaturaEvent[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          onData(parsed);
+        }
+      }
+    } catch {
+      // Ignore cache read error
+    }
+  }
+
   if (!firestoreDb) {
     onData([]);
     return () => {};
@@ -37,11 +52,26 @@ export function subscribePublishedEvents(
         callCloudFunction('ensureStarterCatalog').catch(() => undefined);
       }
 
+      if (items.length > 0 && typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(items));
+        } catch {
+          // Ignore quota issues
+        }
+      }
+
       onData(items);
     },
     async (err) => {
       try {
         const fallback = await listEventsApi();
+        if (fallback.length > 0 && typeof window !== 'undefined') {
+          try {
+            window.sessionStorage.setItem(EVENTS_CACHE_KEY, JSON.stringify(fallback));
+          } catch {
+            // Ignore
+          }
+        }
         onData(fallback);
       } catch {
         onError?.(err);

@@ -2,7 +2,14 @@ import { z } from 'zod';
 import { EVENT_CATEGORIES } from '@/types/domain';
 
 export const loginSchema = z.object({
-  email: z.string().trim().email('Please enter a valid email address'),
+  email: z
+    .string()
+    .trim()
+    .min(2, 'Enter your email address or username')
+    .refine(
+      (val) => val.toLowerCase() === 'yash' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val),
+      'Please enter a valid email address or username'
+    ),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 });
 

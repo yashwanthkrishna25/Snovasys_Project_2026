@@ -109,11 +109,11 @@ export const SolarisDashboardVisual: React.FC<SolarisDashboardVisualProps> = ({
         : 'Live 3D Pass Telemetry';
 
   return (
-    <section className="space-y-5">
+    <section className="min-w-0 w-full space-y-5">
       {/* TOP SOLARIS-STYLE HERO BENTO */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Main 3D Architectural Auditorium Hall Card */}
-        <div className="card-editorial relative overflow-hidden p-5 sm:p-6 lg:col-span-7">
+        <div className="card-editorial min-w-0 relative overflow-hidden p-4 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="flex flex-wrap items-center gap-2">
@@ -398,7 +398,7 @@ export const SolarisDashboardVisual: React.FC<SolarisDashboardVisualProps> = ({
         </div>
 
         {/* Right Stack: Accent Hero Card + Circular Gauge Card */}
-        <div className="flex flex-col gap-5 lg:col-span-5">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
           <div
             className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${accentGradient} p-5 sm:p-6 text-white shadow-coral`}
           >

@@ -32,15 +32,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setClaimRole('user');
       }
 
-      // Ensure user profile exists on first login (e.g. OAuth or emulator seeded account)
+      const pendingRole =
+        typeof window !== 'undefined' &&
+        window.sessionStorage.getItem('seatura_pending_role') === 'organizer'
+          ? 'organizer'
+          : 'user';
+
+      // Ensure user profile exists on first login (preserving signup role race safely)
       const res = await callCloudFunction<
-        { displayName: string; photoURL?: string | null },
+        { displayName: string; photoURL?: string | null; requestedRole?: 'user' | 'organizer' },
         { profile: UserProfile }
       >('registerUserProfile', {
-        displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Guest',
+        displayName:
+          firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Member',
         photoURL: firebaseUser.photoURL,
+        requestedRole: pendingRole,
       });
       setProfile(res.profile);
+      if (res.profile.role === 'organizer') {
+        setClaimRole('organizer');
+      } else if (res.profile.role === 'admin') {
+        setClaimRole('admin');
+      }
     } catch {
       // Profile subscription below will also populate if already created
     }

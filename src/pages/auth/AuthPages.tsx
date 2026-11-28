@@ -19,7 +19,7 @@ import {
   registerWithEmail,
   sendPasswordReset,
 } from '@/services/auth/authService';
-import { isEmulatorMode } from '@/services/firebase/config';
+import { callCloudFunction, isEmulatorMode } from '@/services/firebase/config';
 
 const DEMO_ACCOUNTS = [
   {
@@ -33,9 +33,9 @@ const DEMO_ACCOUNTS = [
     pass: 'OrgPass123!',
   },
   {
-    label: 'Admin',
-    email: 'admin@seatura.demo',
-    pass: 'AdminPass123!',
+    label: 'Admin (Yash)',
+    email: 'Yash',
+    pass: 'yash@1234',
   },
 ] as const;
 
@@ -111,11 +111,21 @@ export const LoginPage: React.FC = () => {
     }
   }, [user, role, navigate, location.state, googleSignedIn]);
 
+  const resolveLoginEmail = async (rawInput: string) => {
+    const trimmed = rawInput.trim();
+    if (trimmed.toLowerCase() === 'yash') {
+      await callCloudFunction('ensureAdminAccount').catch(() => undefined);
+      return 'yash@seatura.admin';
+    }
+    return trimmed;
+  };
+
   const onSubmit = async (data: LoginForm) => {
     setServerError(null);
     setGoogleSignedIn(false);
     try {
-      await loginWithEmail(data.email, data.password);
+      const targetEmail = await resolveLoginEmail(data.email);
+      await loginWithEmail(targetEmail, data.password);
     } catch (err: unknown) {
       setServerError(formatAuthError(err, 'Unable to sign in.'));
     }
@@ -127,7 +137,8 @@ export const LoginPage: React.FC = () => {
     setValue('email', email);
     setValue('password', password);
     try {
-      await loginWithEmail(email, password);
+      const targetEmail = await resolveLoginEmail(email);
+      await loginWithEmail(targetEmail, password);
     } catch (err: unknown) {
       setServerError(formatAuthError(err, 'Demo account sign-in failed. Run seed script or create an account.'));
     }
@@ -153,7 +164,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-4 py-12">
+    <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-4 py-10 pb-24">
       <div className="card-editorial p-7 sm:p-9">
         <div className="mb-6 flex justify-center">
           <SeaturaLogo variant="full" theme={theme} />
@@ -173,15 +184,15 @@ export const LoginPage: React.FC = () => {
               htmlFor="login-email"
               className="block text-xs font-medium text-moss dark:text-stone-200"
             >
-              Email Address
+              Email or Username
             </label>
             <input
               id="login-email"
-              type="email"
-              autoComplete="email"
+              type="text"
+              autoComplete="username"
               {...register('email')}
               className="input-editorial mt-1.5"
-              placeholder="you@example.com"
+              placeholder="you@example.com or Yash"
             />
             {errors.email && (
               <p className="mt-1 text-xs text-status-error">{errors.email.message}</p>
@@ -327,7 +338,7 @@ export const RegisterPage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-4 py-12">
+    <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-4 py-10 pb-24">
       <div className="card-editorial p-7 sm:p-9">
         <div className="mb-6 flex justify-center">
           <SeaturaLogo variant="full" theme={theme} />
