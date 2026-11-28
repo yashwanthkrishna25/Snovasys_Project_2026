@@ -1,3 +1,5 @@
+# Snovasys_Project_2026
+
 # SEATURA — Every Seat. Every Moment.
 
 **SEATURA** is a production-quality, concurrency-safe event discovery and seat reservation platform built for the **Snovasys Fresher Hiring Challenge 2026**. It pairs an editorial 3D React/Three.js frontend with a transactional Firebase Cloud Functions & Cloud Firestore booking engine engineered to prevent overselling under concurrent load.
