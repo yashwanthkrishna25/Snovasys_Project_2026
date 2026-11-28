@@ -54,6 +54,7 @@ export const OrganizerDashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
 
   const load = useCallback(async (silent = false) => {
     try {
@@ -86,6 +87,11 @@ export const OrganizerDashboardPage: React.FC = () => {
     },
     {} as Record<string, number>
   );
+
+  const inspectedOrgEvent =
+    (data?.events || []).find((ev) => ev.eventId === selectedEventId) ??
+    (data?.events || [])[0] ??
+    null;
 
   return (
     <DashboardShell
@@ -161,6 +167,105 @@ export const OrganizerDashboardPage: React.FC = () => {
               </motion.div>
             ))}
           </div>
+
+          {/* Live 3D Auditorium Hall Inspector for Organizer Events */}
+          {inspectedOrgEvent && (
+            <section className="grid gap-5 lg:grid-cols-12">
+              <div className="card-editorial flex flex-col justify-between p-5 sm:p-6 lg:col-span-5">
+                <div>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-coral">
+                    Live Venue Inspector
+                  </span>
+                  <h2 className="mt-1 font-serif text-xl sm:text-2xl font-semibold text-moss">
+                    3D Auditorium Hall &amp; First-Person Seat View
+                  </h2>
+                  <p className="mt-1 text-xs text-stone-500">
+                    Inspect live locked holds, booked seats, and sightlines across any of your
+                    events in 3D Hall, Seat POV, or 2D Theater Map.
+                  </p>
+
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    {data.events.slice(0, 5).map((ev) => (
+                      <button
+                        key={ev.eventId}
+                        type="button"
+                        onClick={() => setSelectedEventId(ev.eventId)}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          inspectedOrgEvent.eventId === ev.eventId
+                            ? 'bg-coral text-white shadow-sm'
+                            : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral dark:border-moss-700 dark:bg-moss-900 dark:text-stone-200'
+                        }`}
+                      >
+                        {ev.city} &bull; {ev.title.split(' ').slice(0, 2).join(' ')}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-center text-xs tabular-nums dark:border-moss-800 dark:bg-moss-950/70">
+                    <div>
+                      <p className="text-[10px] text-stone-500">Available</p>
+                      <p className="font-mono text-base font-bold text-status-success">
+                        {Math.max(
+                          0,
+                          inspectedOrgEvent.capacity -
+                            (inspectedOrgEvent.activeHeldSeats ?? 0) -
+                            (inspectedOrgEvent.confirmedSeats ?? 0)
+                        )}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-stone-500">120s Holds</p>
+                      <p className="font-mono text-base font-bold text-status-warning">
+                        {inspectedOrgEvent.activeHeldSeats}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-stone-500">Confirmed</p>
+                      <p className="font-mono text-base font-bold text-coral">
+                        {inspectedOrgEvent.confirmedSeats}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Link
+                    to={`/events/${inspectedOrgEvent.eventId}`}
+                    className="btn-coral py-2 px-4 text-xs"
+                  >
+                    Open Public 3D Page &rarr;
+                  </Link>
+                  <Link
+                    to={`/organizer/events/${inspectedOrgEvent.eventId}/edit`}
+                    className="btn-secondary py-2 px-3.5 text-xs"
+                  >
+                    Edit Capacity / Close
+                  </Link>
+                </div>
+              </div>
+
+              <div className="card-editorial p-3.5 sm:p-4 lg:col-span-7">
+                <EventArenaScene
+                  mode="detail"
+                  eventTitle={inspectedOrgEvent.title}
+                  capacity={inspectedOrgEvent.capacity}
+                  availableSeats={Math.max(
+                    0,
+                    inspectedOrgEvent.capacity -
+                      (inspectedOrgEvent.activeHeldSeats ?? 0) -
+                      (inspectedOrgEvent.confirmedSeats ?? 0)
+                  )}
+                  activeHeldSeats={inspectedOrgEvent.activeHeldSeats}
+                  confirmedSeats={inspectedOrgEvent.confirmedSeats}
+                  heldSeatIds={inspectedOrgEvent.heldSeatIds ?? []}
+                  confirmedSeatIds={inspectedOrgEvent.confirmedSeatIds ?? []}
+                  interactive={false}
+                  defaultView="3d"
+                  className="h-[340px] w-full sm:h-[380px]"
+                />
+              </div>
+            </section>
+          )}
 
           {/* Solaris-Style 3D Organizer Telemetry Hub */}
           <SolarisDashboardVisual

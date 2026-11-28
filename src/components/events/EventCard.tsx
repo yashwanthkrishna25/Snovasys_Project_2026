@@ -12,6 +12,7 @@ import {
   setSessionSavedIds,
   toggleSessionSavedId,
 } from '@/utils/savedEventsSession';
+import { prefetchRoute } from '@/utils/routePrefetch';
 
 export function formatSeatPrice(price?: number, currency = 'INR'): string {
   const val = Number(price ?? 0);
@@ -166,7 +167,12 @@ export const EventCard: React.FC<{ event: SeaturaEvent }> = ({ event }) => {
           <span className="text-xs text-stone-600 dark:text-stone-400 truncate pr-2">
             By {event.organizerName}
           </span>
-          <Link to={`/events/${event.eventId}`} className="btn-primary py-2 px-4 text-xs shrink-0">
+          <Link
+            to={`/events/${event.eventId}`}
+            onMouseEnter={() => prefetchRoute(`/events/${event.eventId}`)}
+            onFocus={() => prefetchRoute(`/events/${event.eventId}`)}
+            className="btn-primary py-2 px-4 text-xs shrink-0"
+          >
             View Details
           </Link>
         </div>

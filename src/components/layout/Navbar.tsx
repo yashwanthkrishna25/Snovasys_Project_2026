@@ -5,6 +5,7 @@ import { SeaturaLogo } from '@/components/branding/SeaturaLogo';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { prefetchRoute } from '@/utils/routePrefetch';
 
 export const Navbar: React.FC = () => {
   const { user, role, logout } = useAuth();
@@ -41,10 +42,10 @@ export const Navbar: React.FC = () => {
         </Link>
 
         <nav className="hidden items-center gap-7 md:flex" aria-label="Primary navigation">
-          <NavLink to="/" className={navLinkClass} end>
+          <NavLink to="/" onMouseEnter={() => prefetchRoute('/')} className={navLinkClass} end>
             Discover
           </NavLink>
-          <NavLink to="/events" className={navLinkClass}>
+          <NavLink to="/events" onMouseEnter={() => prefetchRoute('/events')} className={navLinkClass}>
             Events
           </NavLink>
           <Link
@@ -53,7 +54,7 @@ export const Navbar: React.FC = () => {
           >
             How It Works
           </Link>
-          <NavLink to="/about" className={navLinkClass}>
+          <NavLink to="/about" onMouseEnter={() => prefetchRoute('/about')} className={navLinkClass}>
             About
           </NavLink>
         </nav>

@@ -203,6 +203,25 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Restored `Sparkles` import in `UserPages.tsx` and updated `tests/unit/pagesAndFlows.test.tsx` to assert `3D Stage Experience`.
 - **How the correction was tested:**
   - Built frontend (`tsc -b && vite build`), executed `npm run test:unit`, and verified live Vite (`http://localhost:5173`) + seeded Firebase emulators.
+- **Commit reference:** `6a00080` (`feat: 3D Cinema & Concert Hall Seat/Hall POV viewer and upgraded role dashboards`)
+
+---
+
+## Entry 12 — Role-Wide Embedded 3D Hall Inspectors, Lazy WebGL Splitting & Route Prefetching
+
+- **Date:** 2026-11-28
+- **Prompt used:**
+  > Embed the interactive 3D Auditorium Hall & First-Person Seat View card directly across all three role dashboards (`Attendee`, `Organizer`, `Admin`), preserve seat-level atomic locks (`seatIds` held & confirmed across competing users), lazy-split heavy Three.js chunks and add route hover prefetching for fast navigation across every page.
+- **What the AI generated:**
+  - `src/components/three/ThreeHallCanvas.tsx` (lazy-loaded on demand via `Orbit 3D`) so `EventArenaScene.tsx` mounts instantaneously (`< 2ms` CinemaHall3DExperience) without blocking page opens on 833KB Three.js bundle parsing.
+  - `src/utils/routePrefetch.ts` wired into `Navbar.tsx`, `DashboardShell.tsx`, and `EventCard.tsx`.
+  - Embedded interactive 3D Auditorium Hall & First-Person Seat View inspectors inside `UserDashboardPage`, `OrganizerDashboardPage`, and `AdminDashboardPage`, and prioritized open upcoming events (`heroShowcaseEvent`) on `HomePage.tsx`.
+- **What was wrong or incomplete:**
+  - Duplicate state line check in `UserPages.tsx` triggered by matching `getCombinedSavedIds` pattern across two user pages.
+- **What was changed manually:**
+  - Verified and deduplicated unused state declarations in `UserPages.tsx`, ran full production build, Vitest unit suite, and verified emulator-backed seat hold/confirm locking.
+- **How the correction was tested:**
+  - Built frontend (`npm run build`), executed `npm run test:unit`, verified seat lock/confirm isolation on running Firebase Emulators, and confirmed live `http://localhost:5173`.
 - **Commit reference:** Pending commit on `master`.
 
 

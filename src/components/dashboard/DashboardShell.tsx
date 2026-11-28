@@ -6,6 +6,7 @@ import { SeaturaIcon, type SeaturaIconName } from '@/components/icons/SeaturaIco
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/utils/cn';
+import { prefetchRoute } from '@/utils/routePrefetch';
 
 export interface SidebarItem {
   to: string;
@@ -52,6 +53,8 @@ export const DashboardShell: React.FC<{
           key={item.to}
           to={item.to}
           end={item.end}
+          onMouseEnter={() => prefetchRoute(item.to)}
+          onFocus={() => prefetchRoute(item.to)}
           onClick={() => setMobileNavOpen(false)}
           className={({ isActive }) =>
             cn(

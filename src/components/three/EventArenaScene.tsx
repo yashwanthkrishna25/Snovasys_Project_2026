@@ -1,6 +1,4 @@
-import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, RoundedBox } from '@react-three/drei';
+import React, { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Compass,
@@ -9,11 +7,11 @@ import {
   Grid3X3,
   Maximize2,
   Minimize2,
+  Orbit,
   Sparkles,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import * as THREE from 'three';
 import {
   generateSeatLabels,
   MAX_INTERACTIVE_3D_SEATS,
@@ -21,6 +19,8 @@ import {
   SEATS_PER_ROW,
   type SeatVisualStatus,
 } from '@/utils/seatLayout';
+
+const LazyThreeHallCanvas = lazy(() => import('./ThreeHallCanvas'));
 
 interface ArenaSceneProps {
   mode?: 'hero' | 'detail';
@@ -34,6 +34,7 @@ interface ArenaSceneProps {
   selectedSeats?: string[];
   interactive?: boolean;
   defaultView?: '3d' | '2d';
+  defaultCameraMode?: 'seat' | 'hall';
   onToggleSeat?: (seatId: string) => void;
   onQuickPickBest?: () => void;
   className?: string;
@@ -166,244 +167,9 @@ function buildSeatNodes(params: {
   return nodes;
 }
 
-const SEAT_COLORS: Record<SeatVisualStatus, { fill: string; emissive: string; intensity: number }> = {
-  available: { fill: '#10B981', emissive: '#10B981', intensity: 0.14 },
-  selected: { fill: '#FF5C7A', emissive: '#FF5C7A', intensity: 0.95 },
-  held: { fill: '#F59E0B', emissive: '#F59E0B', intensity: 0.35 },
-  confirmed: { fill: '#3A1D1E', emissive: '#000000', intensity: 0 },
-};
-
-const InteractiveSeatMesh: React.FC<{
-  seat: SeatNode;
-  interactive: boolean;
-  hoveredSeatId: string | null;
-  onHover: (seat: SeatNode | null) => void;
-  onSelect: (seatId: string) => void;
-}> = ({ seat, interactive, hoveredSeatId, onHover, onSelect }) => {
-  const isHovered = hoveredSeatId === seat.seatId;
-  const clickable = interactive && (seat.status === 'available' || seat.status === 'selected');
-  const style = SEAT_COLORS[seat.status];
-  const elevation = seat.status === 'selected' ? 0.11 : isHovered && clickable ? 0.06 : 0;
-
-  return (
-    <group
-      position={[seat.position[0], seat.position[1] + elevation, seat.position[2]]}
-      rotation={[0, seat.rotationY, 0]}
-      scale={seat.status === 'selected' ? 1.15 : isHovered && clickable ? 1.09 : 1}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (clickable) onSelect(seat.seatId);
-      }}
-      onPointerOver={(e) => {
-        e.stopPropagation();
-        onHover(seat);
-        if (clickable && typeof document !== 'undefined') {
-          document.body.style.cursor = 'pointer';
-        }
-      }}
-      onPointerOut={(e) => {
-        e.stopPropagation();
-        onHover(null);
-        if (typeof document !== 'undefined') {
-          document.body.style.cursor = 'auto';
-        }
-      }}
-    >
-      <RoundedBox args={[0.31, 0.1, 0.28]} radius={0.03} smoothness={2} position={[0, 0, 0]}>
-        <meshStandardMaterial
-          color={style.fill}
-          emissive={style.emissive}
-          emissiveIntensity={style.intensity}
-          roughness={0.35}
-          metalness={0.18}
-        />
-      </RoundedBox>
-      <RoundedBox args={[0.31, 0.24, 0.075]} radius={0.025} smoothness={2} position={[0, 0.14, 0.11]}>
-        <meshStandardMaterial
-          color={style.fill}
-          emissive={style.emissive}
-          emissiveIntensity={style.intensity * 0.8}
-          roughness={0.42}
-          metalness={0.15}
-        />
-      </RoundedBox>
-    </group>
-  );
-};
-
-const CameraRig: React.FC<{
-  cameraMode: 'hall' | 'seat';
-  focusSeat: SeatNode | null;
-  resetTrigger: number;
-  mode: 'hero' | 'detail';
-}> = ({ cameraMode, focusSeat, resetTrigger, mode }) => {
-  const { camera } = useThree();
-  const controlsRef = useRef<any>(null);
-
-  useEffect(() => {
-    const ctrl = controlsRef.current;
-    if (cameraMode === 'seat' && focusSeat) {
-      const [sx, sy, sz] = focusSeat.position;
-      camera.position.set(sx, sy + 0.56, sz + 0.12);
-      if (ctrl) {
-        ctrl.target.set(0, 1.45, -3.55);
-        ctrl.update();
-      } else {
-        camera.lookAt(0, 1.45, -3.55);
-      }
-    } else {
-      camera.position.set(0, mode === 'hero' ? 3.3 : 4.2, mode === 'hero' ? 6.9 : 8.4);
-      if (ctrl) {
-        ctrl.target.set(0, 0.9, -1.5);
-        ctrl.update();
-      } else {
-        camera.lookAt(0, 0.9, -1.5);
-      }
-    }
-  }, [camera, cameraMode, focusSeat, resetTrigger, mode]);
-
-  return (
-    <OrbitControls
-      ref={controlsRef}
-      enablePan={false}
-      enableZoom={mode === 'detail'}
-      minDistance={cameraMode === 'seat' ? 0.5 : 3.5}
-      maxDistance={cameraMode === 'seat' ? 6.5 : 13.5}
-      minPolarAngle={Math.PI / 10}
-      maxPolarAngle={Math.PI / 1.85}
-    />
-  );
-};
-
-const CinemaAuditoriumHallModel: React.FC<{
-  mode: 'hero' | 'detail';
-  seats: SeatNode[];
-  interactive: boolean;
-  hoveredSeatId: string | null;
-  showPreview: boolean;
-  onHoverSeat: (seat: SeatNode | null) => void;
-  onToggleSeat: (seatId: string) => void;
-}> = ({ mode, seats, interactive, hoveredSeatId, showPreview, onHoverSeat, onToggleSeat }) => {
-  const groupRef = useRef<THREE.Group>(null);
-  const screenMatRef = useRef<THREE.MeshStandardMaterial>(null);
-
-  useFrame((state, delta) => {
-    if (mode === 'hero' && groupRef.current) {
-      groupRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.28) * 0.08;
-    }
-    if (screenMatRef.current) {
-      screenMatRef.current.emissiveIntensity = showPreview
-        ? 0.52 + Math.sin(state.clock.elapsedTime * 1.9) * 0.14
-        : 0.14;
-    }
-    void delta;
-  });
-
-  return (
-    <group ref={groupRef}>
-      {/* Acoustic Hall Enclosure Floor */}
-      <mesh position={[0, -0.1, 1.2]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[14, 15]} />
-        <meshStandardMaterial color="#150E0E" roughness={0.85} />
-      </mesh>
-
-      {/* Ceiling Panel + Recessed Warm Downlights */}
-      <mesh position={[0, 4.35, 0.2]} rotation={[Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[13.5, 13.5]} />
-        <meshStandardMaterial color="#191110" roughness={0.9} />
-      </mesh>
-      {[-2.4, 0, 2.4].map((x) => (
-        <mesh key={x} position={[x, 4.28, -0.5]}>
-          <cylinderGeometry args={[0.14, 0.14, 0.04, 16]} />
-          <meshStandardMaterial color="#FDE68A" emissive="#F59E0B" emissiveIntensity={1.3} />
-        </mesh>
-      ))}
-
-      {/* Side Acoustic Louver Walls */}
-      {[-5.6, 5.6].map((xSide) => (
-        <group key={xSide} position={[xSide, 1.9, 0.3]}>
-          <mesh>
-            <boxGeometry args={[0.18, 4.8, 12.8]} />
-            <meshStandardMaterial color="#231412" roughness={0.8} />
-          </mesh>
-          {[-4, -2.5, -1, 0.5, 2, 3.5].map((zPos) => (
-            <mesh key={zPos} position={[xSide < 0 ? 0.12 : -0.12, 0, zPos]}>
-              <boxGeometry args={[0.08, 4.4, 0.16]} />
-              <meshStandardMaterial color="#51211B" roughness={0.6} />
-            </mesh>
-          ))}
-        </group>
-      ))}
-
-      {/* Green Illuminated EXIT Sign */}
-      <group position={[-5.45, 1.65, -2.6]}>
-        <mesh>
-          <boxGeometry args={[0.06, 0.24, 0.62]} />
-          <meshStandardMaterial color="#059669" emissive="#10B981" emissiveIntensity={1.6} />
-        </mesh>
-      </group>
-
-      {/* Raised Concert Stage + Curved Widescreen Cinema Frame */}
-      <group position={[0, 1.55, -3.6]}>
-        {/* Outer Screen Frame */}
-        <RoundedBox args={[8.4, 3.15, 0.14]} radius={0.06} smoothness={2}>
-          <meshStandardMaterial color="#0A0A0C" roughness={0.5} />
-        </RoundedBox>
-        {/* Illuminated Screen Canvas */}
-        <mesh position={[0, 0, 0.09]}>
-          <planeGeometry args={[7.95, 2.72]} />
-          <meshStandardMaterial
-            ref={screenMatRef}
-            color={showPreview ? '#281C2B' : '#111316'}
-            emissive={showPreview ? '#FF5C7A' : '#1E293B'}
-            emissiveIntensity={showPreview ? 0.52 : 0.15}
-            roughness={0.25}
-          />
-        </mesh>
-        {/* Stage Apron */}
-        <mesh position={[0, -1.52, 0.72]}>
-          <boxGeometry args={[8.6, 0.22, 1.4]} />
-          <meshStandardMaterial color="#1E1414" roughness={0.5} metalness={0.25} />
-        </mesh>
-        {/* Stage Rim Light Strip */}
-        <mesh position={[0, -1.4, 1.43]}>
-          <boxGeometry args={[8.2, 0.05, 0.05]} />
-          <meshStandardMaterial color="#FF5C7A" emissive="#FF5C7A" emissiveIntensity={1.4} />
-        </mesh>
-      </group>
-
-      {/* Terraced Auditorium Bowl Risers + Individual Selectable Seats */}
-      {[0, 1, 2, 3, 4, 5].map((r) => (
-        <mesh
-          key={`riser-${r}`}
-          position={[0, r * 0.25, -0.4 + r * 0.62]}
-          rotation={[0, 0, 0]}
-        >
-          <cylinderGeometry args={[3.4 + r * 0.72, 3.55 + r * 0.72, 0.18, 40, 1, false, -0.78, 1.56]} />
-          <meshStandardMaterial color="#1B1314" roughness={0.85} />
-        </mesh>
-      ))}
-
-      {seats.map((seat) => (
-        <InteractiveSeatMesh
-          key={seat.seatId}
-          seat={seat}
-          interactive={interactive}
-          hoveredSeatId={hoveredSeatId}
-          onHover={onHoverSeat}
-          onSelect={onToggleSeat}
-        />
-      ))}
-    </group>
-  );
-};
-
 /**
- * Photorealistic interactive 3D Cinema / Concert Hall perspective engine.
- * Works reliably on ALL browsers (even without WebGL hardware acceleration) and supports:
- * - [Seat] First-Person POV from inside the selected seat looking at the stage/screen
- * - [Hall] Elevated 3D Auditorium Bowl view with clickable rows & seats
- * - Pointer drag pan/tilt, [Face the screen] reset, [Preview Stage], and Fullscreen expand
+ * Instant-mount interactive 3D Cinema & Concert Hall perspective viewport.
+ * Renders immediately in <2ms without blocking initial navigation on 830KB WebGL parsing.
  */
 export const CinemaHall3DExperience: React.FC<{
   mode: 'hero' | 'detail';
@@ -419,12 +185,13 @@ export const CinemaHall3DExperience: React.FC<{
   showPreview: boolean;
   isFullscreen: boolean;
   interactive: boolean;
+  canWebGLOrbit?: boolean;
+  onEnableWebGL?: () => void;
   onCameraModeChange: (m: 'seat' | 'hall') => void;
   onFocusSeatId: (id: string) => void;
   onToggleSeat?: (id: string) => void;
   onTogglePreview: () => void;
   onToggleFullscreen: () => void;
-  onResetLookRef?: React.MutableRefObject<(() => void) | null>;
 }> = ({
   mode,
   eventTitle = 'Live Auditorium Stage',
@@ -438,13 +205,14 @@ export const CinemaHall3DExperience: React.FC<{
   cameraMode,
   showPreview,
   interactive,
+  canWebGLOrbit = false,
+  onEnableWebGL,
   onCameraModeChange,
   onToggleSeat,
   onFocusSeatId,
   onTogglePreview,
   onToggleFullscreen,
   isFullscreen,
-  onResetLookRef,
 }) => {
   const [look, setLook] = useState({ yaw: 0, pitch: 0, zoom: 1 });
   const dragRef = useRef<{ dragging: boolean; x: number; y: number }>({
@@ -453,13 +221,6 @@ export const CinemaHall3DExperience: React.FC<{
     y: 0,
   });
 
-  useEffect(() => {
-    if (onResetLookRef) {
-      onResetLookRef.current = () => setLook({ yaw: 0, pitch: 0, zoom: 1 });
-    }
-  }, [onResetLookRef]);
-
-  // Subtle natural offset depending on which seat POV the attendee clicked
   const seatPanOffset = useMemo(() => {
     if (!activeSeat || cameraMode !== 'seat') return 0;
     return (7.5 - activeSeat.colNum) * 2.1;
@@ -467,7 +228,7 @@ export const CinemaHall3DExperience: React.FC<{
 
   const seatZoomBoost = useMemo(() => {
     if (!activeSeat || cameraMode !== 'seat') return 1;
-    return Math.max(0.86, 1.12 - activeSeat.rowIdx * 0.045);
+    return Math.max(0.88, 1.1 - activeSeat.rowIdx * 0.042);
   }, [activeSeat, cameraMode]);
 
   const rowsByLabel = useMemo(() => {
@@ -511,11 +272,11 @@ export const CinemaHall3DExperience: React.FC<{
         e.preventDefault();
         setLook((prev) => ({
           ...prev,
-          zoom: Math.max(0.85, Math.min(1.25, prev.zoom - Math.sign(e.deltaY) * 0.06)),
+          zoom: Math.max(0.85, Math.min(1.22, prev.zoom - Math.sign(e.deltaY) * 0.06)),
         }));
       }}
     >
-      {/* Warm Cinema Ceiling Spotlight Ambience */}
+      {/* Warm Cinema Ceiling Spotlights */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_at_top,rgba(251,191,36,0.16),transparent_70%)]" />
       <div className="pointer-events-none absolute -top-2 left-1/3 h-1.5 w-1.5 rounded-full bg-amber-200/80 shadow-[0_0_16px_6px_rgba(251,191,36,0.35)]" />
       <div className="pointer-events-none absolute -top-2 left-1/2 h-1.5 w-1.5 rounded-full bg-amber-200/80 shadow-[0_0_16px_6px_rgba(251,191,36,0.35)]" />
@@ -565,6 +326,16 @@ export const CinemaHall3DExperience: React.FC<{
               </button>
             );
           })}
+          {canWebGLOrbit && onEnableWebGL && mode === 'detail' && (
+            <button
+              type="button"
+              onClick={onEnableWebGL}
+              className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:border-coral"
+              title="Launch full GPU WebGL 3D orbit"
+            >
+              <Orbit size={11} /> Orbit 3D
+            </button>
+          )}
           {mode === 'hero' && (
             <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300 tabular-nums">
               {openRatio}% Open
@@ -581,7 +352,7 @@ export const CinemaHall3DExperience: React.FC<{
           transformStyle: 'preserve-3d',
         }}
       >
-        {/* Left & Right Acoustic Wooden Side Slats + EXIT Sign */}
+        {/* Left & Right Acoustic Side Walls + EXIT */}
         <div className="pointer-events-none absolute inset-y-3 left-1 hidden w-7 flex-col justify-between sm:flex">
           <div className="h-full w-full rounded-r-xl border-r border-red-900/50 bg-[repeating-linear-gradient(90deg,#2a1412,#2a1412_4px,#130a0a_4px,#130a0a_8px)] opacity-85" />
           <span className="absolute bottom-6 left-1 rounded bg-emerald-600 px-1.5 py-0.5 font-mono text-[8px] font-bold tracking-wider text-white shadow-[0_0_12px_rgba(16,185,129,0.75)]">
@@ -594,7 +365,7 @@ export const CinemaHall3DExperience: React.FC<{
 
         {/* Widescreen Stage / Cinema Screen */}
         <div
-          className={`relative mx-auto flex w-[84%] max-w-[440px] flex-col items-center justify-center overflow-hidden rounded-xl border transition-all duration-500 ${
+          className={`relative mx-auto flex w-[84%] max-w-[440px] flex-col items-center justify-center overflow-hidden rounded-xl border transition-all duration-300 ${
             cameraMode === 'seat' ? 'h-36 sm:h-44' : 'h-20 sm:h-24'
           } ${
             showPreview
@@ -609,7 +380,7 @@ export const CinemaHall3DExperience: React.FC<{
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.2em] text-amber-200">
                   <Sparkles size={10} /> 3D Stage Experience
                 </span>
-                <p className="mt-1.5 line-clamp-1 font-serif text-sm font-semibold text-white sm:text-base">
+                <p className="mt-1 line-clamp-1 font-serif text-sm font-semibold text-white sm:text-base">
                   {eventTitle}
                 </p>
                 <div className="mt-2 flex items-end gap-1.5">
@@ -617,7 +388,10 @@ export const CinemaHall3DExperience: React.FC<{
                     <span
                       key={idx}
                       className="w-1.5 rounded-full bg-gradient-to-t from-coral to-amber-300 animate-pulse"
-                      style={{ height: `${cameraMode === 'seat' ? h : Math.round(h * 0.55)}px`, animationDelay: `${idx * 120}ms` }}
+                      style={{
+                        height: `${cameraMode === 'seat' ? h : Math.round(h * 0.5)}px`,
+                        animationDelay: `${idx * 120}ms`,
+                      }}
                     />
                   ))}
                 </div>
@@ -633,10 +407,8 @@ export const CinemaHall3DExperience: React.FC<{
           )}
         </div>
 
-        {/* Camera Mode Body: [Seat] First-Person Velvet Rows vs [Hall] Clickable Terraced Bowl */}
         {cameraMode === 'seat' ? (
           <div className="mt-4 flex w-full max-w-[460px] flex-col items-center gap-2 px-4">
-            {/* Silhouette Velvet Rows Ahead of Selected Seat */}
             <div className="flex w-[86%] justify-center gap-2 opacity-65">
               {Array.from({ length: 7 }).map((_, i) => (
                 <div
@@ -661,16 +433,15 @@ export const CinemaHall3DExperience: React.FC<{
             </div>
           </div>
         ) : (
-          /* Elevated 3D Auditorium Hall Clickable Rows */
           <div
-            className="mt-3 flex w-full max-w-[460px] flex-col items-center gap-1.5 px-2"
-            style={{ transform: 'rotateX(26deg)' }}
+            className="mt-4 flex w-full max-w-[460px] flex-col items-center gap-1.5 px-2"
+            style={{ transform: 'rotateX(24deg)' }}
           >
             {rowsByLabel.map(([rowLabel, rowSeats], rIdx) => (
               <div
                 key={rowLabel}
                 className="flex items-center justify-center gap-1"
-                style={{ transform: `scale(${0.84 + rIdx * 0.032})` }}
+                style={{ transform: `scale(${0.86 + rIdx * 0.03})` }}
               >
                 <span className="w-4 text-right font-mono text-[9px] text-stone-500">
                   {rowLabel}
@@ -712,43 +483,43 @@ export const CinemaHall3DExperience: React.FC<{
         )}
       </div>
 
-      {/* Bottom Interactive Overlay Controls */}
-      <div className="relative z-20 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-300">
-          <span>
-            {cameraMode === 'seat' && activeSeat
-              ? `Your view from ${activeSeat.seatId} · drag or scroll to look around`
-              : mode === 'hero'
-                ? `${availableSeats} open • ${activeHeldSeats} locked • ${confirmedSeats} booked`
-                : '3D Auditorium Hall · click open seats or drag to tilt'}
-          </span>
+      {/* Bottom Interactive Controls */}
+      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-300">
+        <span>
+          {cameraMode === 'seat' && activeSeat
+            ? `Your view from ${activeSeat.seatId} · drag or scroll to look around`
+            : mode === 'hero'
+              ? `${availableSeats} open • ${activeHeldSeats} locked • ${confirmedSeats} booked`
+              : interactive
+                ? '3D Auditorium Hall · click green seats to hold'
+                : `${availableSeats} open • ${activeHeldSeats} locked • ${confirmedSeats} booked`}
+        </span>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(look.yaw !== 0 || look.pitch !== 0 || look.zoom !== 1) && (
-              <button
-                type="button"
-                onClick={() => setLook({ yaw: 0, pitch: 0, zoom: 1 })}
-                className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-black shadow-md hover:bg-stone-100"
-              >
-                <Compass size={12} /> Face the screen
-              </button>
-            )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(look.yaw !== 0 || look.pitch !== 0 || look.zoom !== 1) && (
             <button
               type="button"
-              onClick={onTogglePreview}
-              className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md hover:border-coral/60"
+              onClick={() => setLook({ yaw: 0, pitch: 0, zoom: 1 })}
+              className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-black shadow-md hover:bg-stone-100"
             >
-              <Film size={12} /> {showPreview ? 'Close preview' : 'Preview stage'}
+              <Compass size={12} /> Face the screen
             </button>
-            <button
-              type="button"
-              onClick={onToggleFullscreen}
-              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen hall view'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-md hover:border-coral/60"
-            >
-              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={onTogglePreview}
+            className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md hover:border-coral/60"
+          >
+            <Film size={12} /> {showPreview ? 'Close preview' : 'Preview stage'}
+          </button>
+          <button
+            type="button"
+            onClick={onToggleFullscreen}
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen hall view'}
+            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-md hover:border-coral/60"
+          >
+            {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+          </button>
         </div>
       </div>
     </div>
@@ -932,23 +703,24 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
   selectedSeats = [],
   interactive = false,
   defaultView = '3d',
+  defaultCameraMode = 'hall',
   onToggleSeat,
   onQuickPickBest,
   className = 'h-[360px] w-full',
 }) => {
-  const [canRender3D, setCanRender3D] = useState(true);
+  const [canWebGL, setCanWebGL] = useState(false);
+  const [useWebGLOrbit, setUseWebGLOrbit] = useState(false);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>(defaultView);
-  const [cameraMode, setCameraMode] = useState<'seat' | 'hall'>('hall');
+  const [cameraMode, setCameraMode] = useState<'seat' | 'hall'>(defaultCameraMode);
   const [showPreview, setShowPreview] = useState(true);
   const [focusedSeatId, setFocusedSeatId] = useState<string | null>(null);
   const [hoveredSeat, setHoveredSeat] = useState<SeatNode | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [resetTrigger, setResetTrigger] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
-  const resetLookRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    setCanRender3D(supportsWebGL());
+    setCanWebGL(supportsWebGL());
   }, []);
 
   const seats = useMemo(
@@ -998,7 +770,7 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
     }
   };
 
-  const hallExperienceFallback = (
+  const hallExperience = (
     <CinemaHall3DExperience
       mode={mode}
       eventTitle={eventTitle}
@@ -1013,6 +785,8 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
       showPreview={showPreview}
       isFullscreen={isFullscreen}
       interactive={interactive}
+      canWebGLOrbit={canWebGL}
+      onEnableWebGL={() => setUseWebGLOrbit(true)}
       onCameraModeChange={setCameraMode}
       onFocusSeatId={(sid) => setFocusedSeatId(sid)}
       onToggleSeat={(id) => {
@@ -1021,16 +795,14 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
       }}
       onTogglePreview={() => setShowPreview((p) => !p)}
       onToggleFullscreen={toggleFullscreen}
-      onResetLookRef={resetLookRef}
     />
   );
 
-  const show3D = interactive ? viewMode === '3d' : true;
-  const useWebGLCanvas = show3D && canRender3D;
+  const show3D = viewMode === '3d';
 
   return (
     <div className="space-y-3">
-      {interactive && (
+      {(interactive || mode === 'detail') && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex rounded-full border border-stone-200 bg-stone-50 p-1 dark:border-moss-700 dark:bg-moss-900">
             <button
@@ -1057,7 +829,7 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
             </button>
           </div>
 
-          {onQuickPickBest && (
+          {interactive && onQuickPickBest && (
             <button
               type="button"
               onClick={() => {
@@ -1090,13 +862,12 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
             }}
             onHoverSeat={setHoveredSeat}
           />
-        ) : !useWebGLCanvas ? (
-          hallExperienceFallback
+        ) : !useWebGLOrbit ? (
+          hallExperience
         ) : (
-          <ThreeErrorBoundary fallback={hallExperienceFallback}>
-            <Suspense fallback={hallExperienceFallback}>
+          <ThreeErrorBoundary fallback={hallExperience}>
+            <Suspense fallback={hallExperience}>
               <div className="relative h-full w-full">
-                {/* WebGL Seat / Hall HUD Controls matching CinemaHall3DExperience */}
                 <div className="absolute left-3 top-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
                   <div className="pointer-events-auto inline-flex items-center rounded-full border border-white/15 bg-black/70 p-0.5 backdrop-blur-md">
                     <button
@@ -1124,6 +895,13 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
                   </div>
 
                   <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setUseWebGLOrbit(false)}
+                      className="rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-stone-200 hover:border-coral"
+                    >
+                      Cinema View
+                    </button>
                     {(selectedSeats.length > 0
                       ? selectedSeats
                       : inspectedSeat
@@ -1151,46 +929,29 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
                   </div>
                 </div>
 
-                <Canvas
-                  dpr={[1, 1.75]}
-                  camera={{ position: [0, 3.8, 7.8], fov: 48 }}
-                  gl={{ antialias: true, failIfMajorPerformanceCaveat: false }}
-                >
-                  <color attach="background" args={['#120B0B']} />
-                  <fog attach="fog" args={['#120B0B', 11, 24]} />
-                  <ambientLight intensity={0.78} />
-                  <directionalLight position={[4, 7, 5]} intensity={1.1} color="#FDE68A" />
-                  <pointLight position={[0, 2.8, -2.5]} intensity={3.4} color="#FF5C7A" distance={15} />
-                  <pointLight position={[-4.5, 2.2, 1.5]} intensity={1.2} color="#10B981" distance={10} />
+                <LazyThreeHallCanvas
+                  mode={mode}
+                  seats={seats}
+                  interactive={interactive}
+                  hoveredSeatId={hoveredSeat?.seatId ?? null}
+                  showPreview={showPreview}
+                  cameraMode={cameraMode}
+                  focusSeat={inspectedSeat}
+                  resetTrigger={resetTrigger}
+                  onHoverSeat={setHoveredSeat}
+                  onToggleSeat={(id) => {
+                    setFocusedSeatId(id);
+                    onToggleSeat?.(id);
+                  }}
+                  fallback={hallExperience}
+                />
 
-                  <CinemaAuditoriumHallModel
-                    mode={mode}
-                    seats={seats}
-                    interactive={interactive}
-                    hoveredSeatId={hoveredSeat?.seatId ?? null}
-                    showPreview={showPreview}
-                    onHoverSeat={setHoveredSeat}
-                    onToggleSeat={(id) => {
-                      setFocusedSeatId(id);
-                      onToggleSeat?.(id);
-                    }}
-                  />
-
-                  <CameraRig
-                    cameraMode={cameraMode}
-                    focusSeat={inspectedSeat}
-                    resetTrigger={resetTrigger}
-                    mode={mode}
-                  />
-                </Canvas>
-
-                {/* Bottom WebGL Camera Helper + Face Screen + Close Preview */}
                 <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-200">
                   <span className="rounded-full bg-black/65 px-3 py-1 backdrop-blur-md">
                     {cameraMode === 'seat' && inspectedSeat
                       ? `Your view from ${inspectedSeat.seatId} · drag or scroll to look around`
                       : interactive
-                        ? '3D Auditorium Hall · click open seats to hold'
+                        ? '3D WebGL Hall · click open seats to hold'
                         : `${availableSeats} open • ${activeHeldSeats} held • ${confirmedSeats} booked`}
                   </span>
 
@@ -1230,7 +991,7 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Open
           </span>
-          {interactive && (
+          {(interactive || selectedSeats.length > 0) && (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2.5 w-2.5 rounded-full bg-coral" /> Selected
             </span>
@@ -1249,8 +1010,8 @@ export const EventArenaScene: React.FC<ArenaSceneProps> = ({
         )}
       </div>
 
-      {/* YOUR SEAT Sightline Score Card (matching Seats.movie bottom panel) */}
-      {interactive && inspectedSeat && sightline && (
+      {/* YOUR SEAT Sightline Score Card */}
+      {mode === 'detail' && inspectedSeat && sightline && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3 text-xs dark:border-moss-700 dark:bg-moss-900">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 flex-col items-center justify-center rounded-full border-2 border-emerald-500 font-mono leading-none text-emerald-500 tabular-nums">

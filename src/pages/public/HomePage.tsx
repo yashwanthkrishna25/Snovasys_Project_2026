@@ -25,6 +25,7 @@ import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
 import { useAuth } from '@/contexts/AuthContext';
 import { subscribePublishedEvents } from '@/services/events/eventService';
 import { EVENT_CATEGORIES, type SeaturaEvent } from '@/types/domain';
+import { isEventBookingClosed } from '@/utils/seatLayout';
 
 const HOW_IT_WORKS = [
   {
@@ -166,6 +167,16 @@ export const HomePage: React.FC = () => {
     };
   }, [events]);
 
+  const heroShowcaseEvent = useMemo(() => {
+    return (
+      events.find(
+        (ev) => !isEventBookingClosed(ev) && ev.capacity - (ev.activeHeldSeats ?? 0) - (ev.confirmedSeats ?? 0) > 0
+      ) ??
+      events[0] ??
+      null
+    );
+  }, [events]);
+
   const hostTarget =
     role === 'organizer' || role === 'admin' ? '/organizer/events/create' : '/register';
 
@@ -291,11 +302,13 @@ export const HomePage: React.FC = () => {
             <div className="relative rounded-3xl border border-stone-200 bg-white p-2.5 shadow-card-hover dark:border-moss-700 dark:bg-moss-950">
               <EventArenaScene
                 mode="hero"
-                eventTitle={events[0]?.title || 'SEATURA Live Auditorium Hall'}
+                eventTitle={heroShowcaseEvent?.title || 'SEATURA Live Auditorium Hall'}
                 capacity={liveStats.totalCapacity > 0 ? liveStats.totalCapacity : 120}
                 availableSeats={liveStats.openSeats > 0 ? liveStats.openSeats : 82}
                 activeHeldSeats={liveStats.heldSeats}
                 confirmedSeats={liveStats.confirmedSeats > 0 ? liveStats.confirmedSeats : 28}
+                heldSeatIds={heroShowcaseEvent?.heldSeatIds ?? []}
+                confirmedSeatIds={heroShowcaseEvent?.confirmedSeatIds ?? []}
                 className="h-[370px] w-full sm:h-[445px]"
               />
             </div>

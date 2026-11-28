@@ -9,6 +9,7 @@ import { SeaturaLoader } from '@/components/branding/SeaturaLogo';
 import { DashboardShell, type SidebarItem } from '@/components/dashboard/DashboardShell';
 import { EventCard, formatSeatPrice } from '@/components/events/EventCard';
 import { SeaturaIcon } from '@/components/icons/SeaturaIcon';
+import { EventArenaScene } from '@/components/three/EventArenaScene';
 import { SolarisDashboardVisual } from '@/components/three/SolarisDashboardVisual';
 import { QrCodeBox } from '@/components/ui/QrCodeBox';
 import {
@@ -60,6 +61,7 @@ export const UserDashboardPage: React.FC = () => {
   const [holds, setHolds] = useState<SeatHold[]>([]);
   const [events, setEvents] = useState<SeaturaEvent[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [inspectorEventId, setInspectorEventId] = useState<string>('');
   const [savedIds, setSavedIds] = useState<string[]>(() =>
     getCombinedSavedIds(profile?.savedEventIds, user?.uid)
   );
@@ -102,6 +104,30 @@ export const UserDashboardPage: React.FC = () => {
     () => events.filter((e) => savedIds.includes(e.eventId)),
     [events, savedIds]
   );
+
+  const inspectorEvent = useMemo(() => {
+    if (inspectorEventId) {
+      const m = events.find((e) => e.eventId === inspectorEventId);
+      if (m) return m;
+    }
+    const bookedId = confirmedBookings[0]?.eventId || activeHolds[0]?.eventId;
+    if (bookedId) {
+      const bMatch = events.find((e) => e.eventId === bookedId);
+      if (bMatch) return bMatch;
+    }
+    return recommended[0] ?? events[0] ?? null;
+  }, [events, inspectorEventId, confirmedBookings, activeHolds, recommended]);
+
+  const userHighlightedSeats = useMemo(() => {
+    if (!inspectorEvent) return [];
+    const bookedSeats = confirmedBookings
+      .filter((b) => b.eventId === inspectorEvent.eventId)
+      .flatMap((b) => b.seatLabels ?? []);
+    const heldSeats = activeHolds
+      .filter((h) => h.eventId === inspectorEvent.eventId)
+      .flatMap((h) => h.selectedSeats ?? []);
+    return Array.from(new Set([...bookedSeats, ...heldSeats]));
+  }, [inspectorEvent, confirmedBookings, activeHolds]);
 
   const navItems: SidebarItem[] = USER_NAV.map((item) =>
     item.to === '/my-holds'
@@ -182,6 +208,112 @@ export const UserDashboardPage: React.FC = () => {
           </motion.div>
         ))}
       </div>
+
+      {/* Live 3D Auditorium Hall & First-Person Seat View (Attendee Login) */}
+      {inspectorEvent && (
+        <section className="mt-6 grid gap-5 lg:grid-cols-12">
+          <div className="card-editorial flex flex-col justify-between p-5 sm:p-6 lg:col-span-5">
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-coral">
+                Interactive Hall Explorer
+              </span>
+              <h2 className="mt-1 font-serif text-xl sm:text-2xl font-semibold text-moss">
+                3D Auditorium Hall &amp; Seat POV
+              </h2>
+              <p className="mt-1 text-xs text-stone-500">
+                Preview your exact first-person view from any seat, inspect the full 3D Hall, or
+                switch to 2D Theater Map to lock seats atomically for 120s.
+              </p>
+
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {recommended.slice(0, 4).map((ev) => (
+                  <button
+                    key={ev.eventId}
+                    type="button"
+                    onClick={() => setInspectorEventId(ev.eventId)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                      inspectorEvent.eventId === ev.eventId
+                        ? 'bg-coral text-white shadow-sm'
+                        : 'border border-stone-200 bg-stone-50 text-moss hover:border-coral dark:border-moss-700 dark:bg-moss-900 dark:text-stone-200'
+                    }`}
+                  >
+                    {ev.city} &bull; {ev.title.split(' ').slice(0, 2).join(' ')}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200 bg-stone-50 p-3 text-center text-xs tabular-nums dark:border-moss-800 dark:bg-moss-950/70">
+                <div>
+                  <p className="text-[10px] text-stone-500">Open</p>
+                  <p className="font-mono text-base font-bold text-status-success">
+                    {Math.max(
+                      0,
+                      inspectorEvent.capacity -
+                        (inspectorEvent.activeHeldSeats ?? 0) -
+                        (inspectorEvent.confirmedSeats ?? 0)
+                    )}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-stone-500">Locked</p>
+                  <p className="font-mono text-base font-bold text-status-warning">
+                    {inspectorEvent.activeHeldSeats}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-stone-500">Booked</p>
+                  <p className="font-mono text-base font-bold text-coral">
+                    {inspectorEvent.confirmedSeats}
+                  </p>
+                </div>
+              </div>
+
+              {userHighlightedSeats.length > 0 && (
+                <p className="mt-3 text-xs text-stone-600 dark:text-stone-300">
+                  Your seats:{' '}
+                  <span className="font-mono font-bold text-coral">
+                    {userHighlightedSeats.join(', ')}
+                  </span>
+                </p>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Link
+                to={`/events/${inspectorEvent.eventId}`}
+                className="btn-coral py-2 px-4 text-xs"
+              >
+                Select Seats &amp; Book &rarr;
+              </Link>
+              <Link to="/events" className="btn-secondary py-2 px-3.5 text-xs">
+                All Events
+              </Link>
+            </div>
+          </div>
+
+          <div className="card-editorial p-3.5 sm:p-4 lg:col-span-7">
+            <EventArenaScene
+              mode="detail"
+              eventTitle={inspectorEvent.title}
+              capacity={inspectorEvent.capacity}
+              availableSeats={Math.max(
+                0,
+                inspectorEvent.capacity -
+                  (inspectorEvent.activeHeldSeats ?? 0) -
+                  (inspectorEvent.confirmedSeats ?? 0)
+              )}
+              activeHeldSeats={inspectorEvent.activeHeldSeats}
+              confirmedSeats={inspectorEvent.confirmedSeats}
+              heldSeatIds={inspectorEvent.heldSeatIds ?? []}
+              confirmedSeatIds={inspectorEvent.confirmedSeatIds ?? []}
+              selectedSeats={userHighlightedSeats}
+              interactive={false}
+              defaultView="3d"
+              className="h-[340px] w-full sm:h-[380px]"
+            />
+          </div>
+        </section>
+      )}
 
       {/* Solaris-Style Animated 3D Attendee Telemetry Hub */}
       <div className="mt-6">
