@@ -2,7 +2,7 @@
 
 This document records the real AI-assisted engineering iterations for **SEATURA — Every Seat. Every Moment.** (Snovasys Fresher Hiring Challenge 2026), including actual defects uncovered during TypeScript builds, unit tests, and Firebase Emulator Suite execution, manual fixes applied, and verification results.
 
-> **Repository note:** Local Git commits were created on `2026-11-27` after verification. Once pushed to GitHub (`seatura-event-booking-platform`), replace `<GITHUB_REPO_URL>` with the repository URL to link each commit SHA directly.
+> **Repository note:** All commits below link directly to [`yashwanthkrishna25/Snovasys_Project_2026`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026).
 
 ---
 
@@ -20,7 +20,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
 - **How the correction was tested:**
   - Ran `npm run test:unit` (`vitest run tests/unit`) -> `4 passed (4)` in `tests/unit/inventoryAndSchemas.test.ts`.
   - Ran `npm run build` (`tsc -b && vite build`) -> succeeded with 0 TypeScript errors.
-- **Commit reference:** `feat: foundation, branding, 3D frontend, and role dashboards` (local commit; link `<GITHUB_REPO_URL>/commit/<SHA>` upon push)
+- **Commit reference:** [`b78fe64`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/b78fe64) / [`ee1003e`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/ee1003e) (`feat: branding, 3D auditorium, public discovery, auth, and role dashboards`)
 
 ---
 
@@ -38,7 +38,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
 - **How the correction was tested:**
   - Re-ran `cd functions && npm run build` -> exited with code `0` and generated `functions/lib/`.
   - Verified live callable loading in Firebase Functions Emulator (`31` Cloud Functions initialized cleanly).
-- **Commit reference:** `feat: backend Cloud Functions, Firestore rules, and inventory engine`
+- **Commit reference:** [`8ec0377`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/8ec0377) (`feat: backend Cloud Functions, Firestore rules, and inventory engine`)
 
 ---
 
@@ -60,7 +60,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Executed `npm run test:emulators` (`firebase emulators:exec --project seatura-demo --only auth,firestore,functions "vitest run tests/concurrency tests/integration tests/security"`):
     - `Test 6`: 2-way final seat HTTP race -> exactly `1` winner; 4-way HTTP race (`capacity = 2`) -> exactly `2` winners, reconciled.
     - `Test 7`: 100-user burst (`capacity = 1`) -> exactly `1` winner, `activeHeldSeats = 1`, `availableSeats = 0`; 50-user burst (`capacity = 15`, requesting 1–3 seats) -> `activeHeldSeats <= 15` and `reconciled === true`.
-- **Commit reference:** `test: add unit, security rules, and emulator concurrency test suites`
+- **Commit reference:** [`12c5120`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/12c5120) (`test: add unit, security rules, and emulator concurrency test suites`)
 
 ---
 
@@ -80,7 +80,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Ran `npm run test:emulators`:
     - `tests/security/firestoreRules.test.ts`: `5 passed (5)` (public vs draft reads, blocked direct client writes, IDOR protection, blocked role elevation, admin audit read).
     - `tests/concurrency/bookingEngine.emulator.test.ts`: `5 passed (5)` covering idempotent replay, mismatched `holdId` rejection with same key, cross-user hold/booking confirm/cancel rejection, double-cancellation prevention, organizer isolation, and simultaneous expiration vs confirmation race yielding exact reconciled inventory.
-- **Commit reference:** `test: add unit, security rules, and emulator concurrency test suites`
+- **Commit reference:** [`12c5120`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/12c5120) (`test: add unit, security rules, and emulator concurrency test suites`)
 
 ---
 
@@ -97,7 +97,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Added `src/vite-env.d.ts` (`/// <reference types="vite/client" />`), performed a clean `node_modules` reinstall, and verified code-split chunk generation in `vite.config.ts`.
 - **How the correction was tested:**
   - Executed `npm run build` (`tsc -b && vite build`) -> exited with code `0`, building `dist/index.html` and route/vendor chunks cleanly.
-- **Commit reference:** `docs: add architecture, schema, API, security, testing, deployment, and PROMPTS.md`
+- **Commit reference:** [`47235a7`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/47235a7) (`docs: add architecture, schema, API, security, testing, deployment, and PROMPTS.md`)
 
 ---
 
@@ -115,7 +115,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Consolidated all 30 backend RPCs behind one dynamic Vercel Serverless endpoint (`api/rpc/[fn].ts`) plus one cron handler (`api/cron/expire-holds.ts`), keeping `GROQ_API_KEY` and `FIREBASE_SERVICE_ACCOUNT_JSON` strictly server-side.
 - **How the correction was tested:**
   - Verified `CountdownTimer` single-shot expiry (`onExpired` called once), `EventCard` pricing/availability, and `SeaturaLogo` unique gradient IDs via `npm run test:unit`, plus full production build and emulator integration/security suites.
-- **Commit reference:** `5d86bfa` (`feat: add QR checkout payments, photo upload, location search, and role-aware Groq AI`)
+- **Commit reference:** [`5d86bfa`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/5d86bfa) (`feat: add QR checkout payments, photo upload, location search, and role-aware Groq AI`)
 
 ---
 
@@ -132,7 +132,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Restricted `requestedRole` in `registerUserProfile` (`api/_lib/rpcDispatcher.ts` and `functions/src/auth/authHandlers.ts`) to `z.enum(['user', 'organizer'])` on new account creation only, updated `EventCard` unit test wrapper with `<AuthProvider>`, and added emulator assertions proving `requestedRole: 'admin'` is rejected and `verifyTicketCheckIn` enforces organizer ownership and idempotency.
 - **How the correction was tested:**
   - Ran `cd functions && npm run build`, `tsc --noEmit` on `api/`, `npm run build`, `npm run test:unit` (all passing), and `npm run test:emulators` (all passing).
-- **Commit reference:** `feat: add dark/light theme, 2-role signup, gate check-in, saved events, and advanced dashboards`
+- **Commit reference:** [`eb08036`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/eb08036) (`feat: add dark/light theme, 2-role signup, gate check-in, saved events, and advanced dashboards`)
 
 ---
 
@@ -279,7 +279,7 @@ This document records the real AI-assisted engineering iterations for **SEATURA 
   - Verified live Groq completion (`HTTP 200`), built `functions/` + checked `api/tsconfig.json`, built frontend, and ran `npm run test:unit`.
 - **How the correction was tested:**
   - Verified `npx tsc -p api/tsconfig.json --noEmit`, `functions` TypeScript build, frontend production build (`npm run build`), and Vitest unit suite (`npm run test:unit`).
-- **Commit reference:** Pending commit on `main`.
+- **Commit reference:** [`dd75e58`](https://github.com/yashwanthkrishna25/Snovasys_Project_2026/commit/dd75e58) (`fix: Groq model cascade, organizer signup race, Yash admin login, default 2D seat map & mobile layout`)
 
 
 
